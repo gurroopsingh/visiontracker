@@ -49,6 +49,20 @@ const protect = async (req, res, next) => {
         .json({ success: false, message: "User no longer exists." });
     }
 
+    if (!req.user.isVerified) {
+      logger.warn("Auth failed: email not verified", {
+        event: "auth_email_unverified",
+        userId: req.user._id,
+        path: req.path,
+      });
+      return res.status(403).json({
+        success: false,
+        requiresVerification: true,
+        email: req.user.email,
+        message: "Please verify your email before accessing this resource.",
+      });
+    }
+
     next();
   } catch (error) {
     logger.warn(`Auth failed: ${error.name}`, {
