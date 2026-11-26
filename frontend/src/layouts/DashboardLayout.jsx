@@ -140,6 +140,18 @@ const DashboardLayout = () => {
               {item.label}
             </NavLink>
           ))}
+          {user?.role === "admin" && (
+            <NavLink
+              to="/dashboard/admin"
+              className={navLinkClass}
+              onClick={() => setSidebarOpen(false)}
+            >
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+              </svg>
+              Admin Portal
+            </NavLink>
+          )}
         </nav>
 
         {/* User footer */}
@@ -149,7 +161,14 @@ const DashboardLayout = () => {
               {user?.name?.[0]?.toUpperCase() || "U"}
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-medium text-slate-900 truncate">{user?.name}</p>
+              <div className="flex items-center gap-1.5">
+                <p className="text-sm font-medium text-slate-900 truncate">{user?.name}</p>
+                {user?.role === "admin" && (
+                  <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-indigo-100 text-indigo-700 rounded">
+                    Admin
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-400 truncate">{user?.email}</p>
             </div>
           </div>

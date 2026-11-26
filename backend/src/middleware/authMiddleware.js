@@ -77,4 +77,25 @@ const protect = async (req, res, next) => {
   }
 };
 
-export { protect };
+/**
+ * Middleware that restricts access to authenticated users with role === "admin".
+ * Must be placed AFTER protect middleware.
+ */
+const adminOnly = (req, res, next) => {
+  if (!req.user || req.user.role !== "admin") {
+    logger.warn("Admin access denied", {
+      event: "auth_admin_forbidden",
+      userId: req.user?._id,
+      role: req.user?.role,
+      path: req.path,
+      method: req.method,
+    });
+    return res.status(403).json({
+      success: false,
+      message: "Admin access required.",
+    });
+  }
+  next();
+};
+
+export { protect, adminOnly };

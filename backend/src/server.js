@@ -30,6 +30,7 @@ import mongoose from "mongoose";
 import connectDB from "./config/db.js";
 import authRoutes from "./routes/authRoutes.js";
 import itemRoutes from "./routes/itemRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
 import { errorHandler } from "./middleware/errorMiddleware.js";
 import { apiLimiter, authLimiter } from "./middleware/rateLimitMiddleware.js";
 import logger from "./utils/logger.js";
@@ -135,6 +136,7 @@ app.use("/api/auth", authLimiter, authRoutes);
 
 // All other API routes get the general limiter
 app.use("/api/items", apiLimiter, itemRoutes);
+app.use("/api/admin", apiLimiter, adminRoutes);
 
 // ── 404 Handler for unmatched routes ─────────────────────────────────────────
 app.use((req, res) => {

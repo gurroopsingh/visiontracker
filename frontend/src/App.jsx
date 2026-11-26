@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext.jsx";
 import { SocketProvider } from "./context/SocketContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
+import AdminRoute from "./components/AdminRoute.jsx";
 import DashboardLayout from "./layouts/DashboardLayout.jsx";
 
 // Public pages
@@ -17,6 +18,7 @@ import ReportLostPage from "./pages/ReportLostPage.jsx";
 import ReportFoundPage from "./pages/ReportFoundPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import EditItemPage from "./pages/EditItemPage.jsx";
+import AdminPortalPage from "./pages/AdminPortalPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 
 /**
@@ -60,6 +62,11 @@ const App = () => (
             <Route path="/dashboard/report-found" element={<ReportFoundPage />} />
             <Route path="/dashboard/profile" element={<ProfilePage />} />
             <Route path="/dashboard/items/:id/edit" element={<EditItemPage />} />
+
+            {/* Admin-only route */}
+            <Route element={<AdminRoute />}>
+              <Route path="/dashboard/admin" element={<AdminPortalPage />} />
+            </Route>
 
             {/* Redirect bare /dashboard/items to lost feed */}
             <Route
