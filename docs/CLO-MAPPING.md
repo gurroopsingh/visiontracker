@@ -1,281 +1,67 @@
 # VisionTracker — CLO Implementation Mapping
-## Back End Engineering (24CAI0303) — Phase 1
+## Back End Engineering (24CAI0303) — Complete System
 
-This document maps every required Course Learning Outcome (CLO) topic to the exact file and code location where it is implemented.
-
----
-
-## React Functional Components
-
-**File:** `frontend/src/pages/LandingPage.jsx`  
-**Also in:** Every page and component in `frontend/src/`  
-**Purpose:** All UI is built with functional components using the `const ComponentName = () => { ... }` pattern. No class components are used anywhere.
+This document maps Course Learning Outcome (CLO) topics to the exact files and implementations in the live VisionTracker codebase.
 
 ---
 
-## useState
+## 1. Frontend Engineering (React 19, Router, Context, Axios, Tailwind)
 
-### Login form state
-**File:** `frontend/src/pages/LoginPage.jsx`
-```js
-const [email, setEmail] = useState("");
-const [password, setPassword] = useState("");
-const [loading, setLoading] = useState(false);
-const [error, setError] = useState("");
-```
+### Functional Components & Hooks (`useState`, `useEffect`, `useCallback`, `useRef`)
+- **Controlled Forms (`useState`):**
+  - `frontend/src/pages/LoginPage.jsx`, `RegisterPage.jsx`, `components/OtpVerificationForm.jsx`
+  - `frontend/src/pages/ReportLostPage.jsx`, `ReportFoundPage.jsx`, `EditItemPage.jsx`
+  - `frontend/src/pages/AdminPortalPage.jsx` (tabs, filters, Add/Edit user forms)
+  - `frontend/src/pages/ItemDetailPage.jsx` (delete confirmation, recovery verification, fake/duplicate flag form)
+- **Side Effects (`useEffect`):**
+  - `AuthContext.jsx` — verifies stored JWT (`GET /api/auth/me`) on mount (`[]`)
+  - `SocketContext.jsx` — connects/disconnects Socket.IO when `user` changes (`[user]`)
+  - `DashboardPage.jsx` — fetches user stats + matches on mount and refreshes live on `"notification"` events
+  - `ItemsListPage.jsx` — debounced refetch when `type`, `category`, `status`, `locationFilter`, `startDate`, `endDate`, `sortBy`, or `search` changes
+  - `ItemDetailPage.jsx` — fetches item by route param `[id]`
+  - `AdminPortalPage.jsx` — loads stats, items, users, and matches via `useCallback`
 
-### Registration form state
-**File:** `frontend/src/pages/RegisterPage.jsx`
-```js
-const [name, setName] = useState("");
-const [email, setEmail] = useState("");
-const [password, setPassword] = useState("");
-const [confirmPassword, setConfirmPassword] = useState("");
-const [loading, setLoading] = useState(false);
-const [error, setError] = useState("");
-```
+### React Router v7 (`frontend/src/App.jsx`)
+- **Public Routes:** `/`, `/login`, `/register`
+- **Protected Nested Routes:** `<ProtectedRoute />` → `<DashboardLayout />` (`<Outlet />`) → `/dashboard`, `/dashboard/items/lost`, `/dashboard/items/found`, `/dashboard/items/:id`, `/dashboard/items/:id/edit`, `/dashboard/report-lost`, `/dashboard/report-found`, `/dashboard/profile`
+- **Role-Gated Admin Route:** `<AdminRoute />` → `/dashboard/admin` (`AdminPortalPage`)
+- **Route Parameters:** `useParams()` in `ItemDetailPage.jsx` and `EditItemPage.jsx`
 
-### Report Lost Item form state
-**File:** `frontend/src/pages/ReportLostPage.jsx`
-```js
-const [title, setTitle] = useState("");
-const [description, setDescription] = useState("");
-const [category, setCategory] = useState("");
-const [brand, setBrand] = useState("");
-const [color, setColor] = useState("");
-const [location, setLocation] = useState("");
-const [date, setDate] = useState("");
-const [additionalDetails, setAdditionalDetails] = useState("");
-const [loading, setLoading] = useState(false);
-const [error, setError] = useState("");
-const [success, setSuccess] = useState("");
-```
-
-### Report Found Item form state
-**File:** `frontend/src/pages/ReportFoundPage.jsx`  
-**Purpose:** Same pattern as ReportLostPage, also includes `imageFile` state for the Phase 2 file upload UI.
-
-### Search and filter state
-**File:** `frontend/src/pages/ItemsListPage.jsx`
-```js
-const [items, setItems] = useState([]);
-const [search, setSearch] = useState("");
-const [category, setCategory] = useState("All");
-const [loading, setLoading] = useState(true);
-const [error, setError] = useState("");
-```
-
-### Dashboard stats and recent items
-**File:** `frontend/src/pages/DashboardPage.jsx`
-```js
-const [lostCount, setLostCount] = useState(0);
-const [foundCount, setFoundCount] = useState(0);
-const [recentItems, setRecentItems] = useState([]);
-const [loading, setLoading] = useState(true);
-const [error, setError] = useState("");
-```
-
-### Auth state in AuthContext
-**File:** `frontend/src/context/AuthContext.jsx`
-```js
-const [user, setUser] = useState(null);
-const [token, setToken] = useState(() => localStorage.getItem("vt_token"));
-const [loading, setLoading] = useState(true);
-```
-
-### Sidebar open/close (modal state)
-**File:** `frontend/src/layouts/DashboardLayout.jsx`
-```js
-const [sidebarOpen, setSidebarOpen] = useState(false);
-```
+### Context API & Axios
+- `frontend/src/context/AuthContext.jsx` (`createContext`, `useAuth()` hook, `vt_token` persistence)
+- `frontend/src/context/SocketContext.jsx` (`useSocket()` hook)
+- `frontend/src/services/api.js` (central Axios instance, `Authorization: Bearer <token>` request interceptor, error normalization response interceptor)
+- Dedicated service modules: `authService.js`, `itemService.js`, `adminService.js`
 
 ---
 
-## useEffect
+## 2. Backend Engineering (Node.js, Express, MongoDB, Security)
 
-### Verify stored JWT token on app mount
-**File:** `frontend/src/context/AuthContext.jsx`  
-**Purpose:** When the app loads, if a token exists in localStorage, calls `GET /api/auth/me` to verify it and restore the user session. Runs once on mount (`[]` dependency).
+### Express Architecture & Middleware (`backend/src/server.js`)
+- **Routes & Controllers:**
+  - `authRoutes.js` → `authController.js` (`register`, `verifyOtp`, `resendOtp`, `login`, `getMe`)
+  - `itemRoutes.js` → `itemController.js` + `matchController.js`
+  - `adminRoutes.js` → `adminController.js` (Admin stats, items, flag moderation, full user CRUD, matches)
+- **Middleware:**
+  - `authMiddleware.js` — `protect` (verifies JWT + `user.isVerified`) and `adminOnly` (enforces `role === "admin"`)
+  - `errorMiddleware.js` — centralized 4-argument `(err, req, res, next)` handler for Mongoose `CastError`, `11000` duplicate key, `ValidationError`, and JWT errors
+  - `rateLimitMiddleware.js` — `apiLimiter` (100 req / 15 min) and `authLimiter` (15 req / 15 min)
+  - `uploadMiddleware.js` — Multer disk storage, MIME/extension filtering, up to 4 angle images (`uploadItemImages`, `handleUploadError`)
 
-### Fetch dashboard stats on mount
-**File:** `frontend/src/pages/DashboardPage.jsx`  
-**Purpose:** Fetches lost and found item counts and builds the recent activity list when the Dashboard first renders. Dependency: `[]` (mount only).
-
-### Fetch items list (with filter reactivity)
-**File:** `frontend/src/pages/ItemsListPage.jsx`  
-**Purpose:** Refetches items from the API when `type`, `category`, or `search` changes. The search input is debounced by 400ms using `setTimeout` inside `useEffect` to avoid excessive API calls.
-
-### Fetch single item by route param
-**File:** `frontend/src/pages/ItemDetailPage.jsx`  
-**Purpose:** Fetches item data whenever the `id` route parameter changes. Dependency: `[id]`.
-
-### Fetch user's own items for Profile
-**File:** `frontend/src/pages/ProfilePage.jsx`  
-**Purpose:** Fetches all items and filters by the logged-in user's id when the `user` object is available. Dependency: `[user]`.
+### Database, Validation & Security
+- **Mongoose Models:** `User.js` (`bcryptjs` pre-save hook, `select: false` for password and OTP hashes), `Item.js` (`imageUrls`, `mobileNo` validator, `verifiedRecovered`, `flags[]`, compound indexes), `Match.js` (unique `(lostItem, foundItem)` index)
+- **Email & Cryptography (`backend/src/utils/emailService.js`):**
+  - `crypto.randomInt` 6-digit OTP generation, SHA-256 hashing, constant-time `crypto.timingSafeEqual`, Nodemailer SMTP delivery for OTP and Welcome emails
+- **Database Resilience (`backend/src/config/db.js`):**
+  - Connects to MongoDB URI with automatic `MongoMemoryServer` fallback and `seedAdmin()` execution
 
 ---
 
-## Controlled Components
+## 3. Advanced Backend, Microservices & DevOps
 
-**Files:** All form pages  
-**Pattern demonstrated in** `frontend/src/pages/LoginPage.jsx`:
-
-```jsx
-<input
-  id="login-email"
-  type="email"
-  value={email}
-  onChange={(e) => setEmail(e.target.value)}
-  placeholder="you@chitkara.edu.in"
-/>
-```
-
-Every `<input>`, `<textarea>`, and `<select>` in the application uses `value` + `onChange` — none use uncontrolled refs.
-
----
-
-## React Router
-
-**File:** `frontend/src/App.jsx`
-
-### BrowserRouter
-```jsx
-<BrowserRouter> ... </BrowserRouter>
-```
-
-### Routes / Route
-```jsx
-<Routes>
-  <Route path="/" element={<LandingPage />} />
-  <Route path="/login" element={<LoginPage />} />
-  ...
-</Routes>
-```
-
-### Link / NavLink
-- `Link` used in: `LandingPage.jsx`, `NotFoundPage.jsx`, auth pages
-- `NavLink` used in: `DashboardLayout.jsx` — applies active class automatically
-
-### Route Parameters
-**File:** `frontend/src/App.jsx`
-```jsx
-<Route path="/dashboard/items/:id" element={<ItemDetailPage />} />
-```
-**Consumed in:** `frontend/src/pages/ItemDetailPage.jsx`
-```js
-const { id } = useParams();
-```
-
-### Nested Routes
-```jsx
-<Route element={<ProtectedRoute />}>
-  <Route element={<DashboardLayout />}>
-    <Route path="/dashboard" element={<DashboardPage />} />
-    <Route path="/dashboard/items/lost" element={<ItemsListPage type="lost" />} />
-    <Route path="/dashboard/items/found" element={<ItemsListPage type="found" />} />
-    <Route path="/dashboard/items/:id" element={<ItemDetailPage />} />
-    ...
-  </Route>
-</Route>
-```
-
-### Protected Routes
-**File:** `frontend/src/components/ProtectedRoute.jsx`  
-Uses `<Outlet />` to render child routes if authenticated, or `<Navigate to="/login" replace />` if not.
-
-### Navigate
-**File:** `frontend/src/App.jsx` — `/dashboard/items` redirects to `/dashboard/items/lost`
-
----
-
-## Context API
-
-### createContext
-**File:** `frontend/src/context/AuthContext.jsx`
-```js
-const AuthContext = createContext(null);
-```
-
-### Context Provider
-```jsx
-<AuthContext.Provider value={{ user, token, loading, loginUser, logout }}>
-  {children}
-</AuthContext.Provider>
-```
-**Wrapped in:** `frontend/src/App.jsx` around all routes.
-
-### useContext (via custom hook)
-```js
-export const useAuth = () => {
-  const context = useContext(AuthContext);
-  ...
-  return context;
-};
-```
-**Used in:**
-- `frontend/src/components/ProtectedRoute.jsx` — reads `user` and `loading`
-- `frontend/src/layouts/DashboardLayout.jsx` — reads `user`, calls `logout`
-- `frontend/src/pages/DashboardPage.jsx` — reads `user` for welcome message
-- `frontend/src/pages/LoginPage.jsx` — calls `loginUser()`
-- `frontend/src/pages/RegisterPage.jsx` — calls `loginUser()`
-- `frontend/src/pages/ProfilePage.jsx` — reads `user`
-
----
-
-## Axios
-
-### Centralized Axios instance
-**File:** `frontend/src/services/api.js`  
-**Features:**
-- `baseURL: "/api"` (proxied to backend by Vite)
-- Request interceptor: injects JWT from `localStorage` as `Authorization: Bearer <token>`
-- Response interceptor: unwraps error messages into consistent `Error` objects
-
-### Auth API service functions
-**File:** `frontend/src/services/authService.js`  
-Functions: `register()`, `login()`, `getMe()`
-
-### Item API service functions
-**File:** `frontend/src/services/itemService.js`  
-Functions: `getItems()`, `getItemById()`, `reportLostItem()`, `reportFoundItem()`, `updateItem()`, `deleteItem()`
-
-### Usage in components
-- All pages call service functions (`authService`, `itemService`) — no raw `fetch()` or direct `axios` calls in component files.
-
----
-
-## Tailwind CSS
-
-**File:** `frontend/src/index.css`  
-**Import:** `@import "tailwindcss";`  
-**Config:** `frontend/vite.config.js` uses `@tailwindcss/vite` plugin  
-**Used throughout:** Every component and page uses Tailwind utility classes for layout, color, spacing, typography, hover states, and responsive design.
-
----
-
-## Backend CLO Topics
-
-### Node.js + Express REST API
-**File:** `backend/src/server.js`
-
-### async/await
-**Files:** `backend/src/controllers/authController.js`, `backend/src/controllers/itemController.js`  
-Every controller handler is `async` and uses `await` for all database operations.
-
-### Middleware
-**Files:**
-- `backend/src/middleware/authMiddleware.js` — JWT authentication middleware
-- `backend/src/middleware/errorMiddleware.js` — Centralized error handler
-- `backend/src/server.js` — `cors()`, `express.json()`, `express.urlencoded()`
-
-### Environment Variables
-**Files:** `backend/.env` (gitignored), `backend/.env.example`  
-**Used via:** `dotenv/config` imported in `server.js`
-
-### MongoDB + Mongoose
-**File:** `backend/src/config/db.js` — connection  
-**Files:** `backend/src/models/User.js`, `backend/src/models/Item.js` — schemas and models
-
-### REST API Structure
-**Files:** `backend/src/routes/authRoutes.js`, `backend/src/routes/itemRoutes.js`  
-See `docs/API.md` for full endpoint reference.
+- **AI Microservice (`ai-service/main.py`):** FastAPI + `openai/clip-vit-base-patch32` with EXIF normalization, 8-view batched embeddings, `/embed`, `/match`, `/match-batch`
+- **Asynchronous Matching (`backend/src/services/matchService.js`):** Non-blocking `setImmediate` bidirectional scan (`lost ↔ found`) combining multi-angle visual similarity with `category`, `brand`, `color`, and `location` metadata
+- **Real-Time Notifications (`backend/src/config/socket.js`):** User-mapped Socket.IO events (`"notification"`) linked to direct UI navigation (`/dashboard/items/:id`)
+- **Caching (`backend/src/config/redis.js`):** Role/user-scoped Redis keys (`items:user:<id>:*`, `items:admin:*`) with pattern invalidation and graceful DB-only fallback
+- **Logging (`backend/src/utils/logger.js`):** Structured Winston logging
+- **Containerization (`docker-compose.yml`, `*/Dockerfile`, `frontend/nginx.conf`, `k8s/*.yaml`):** Multi-service container definitions and Nginx reverse proxy for API, `/uploads`, and WebSocket `/socket.io/`

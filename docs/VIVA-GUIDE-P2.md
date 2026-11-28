@@ -176,6 +176,14 @@ export const register = async ({ name, email, password }) => {
   const { data } = await api.post("/auth/register", { name, email, password });
   return data;
 };
+export const verifyOtp = async ({ email, otp }) => {
+  const { data } = await api.post("/auth/verify-otp", { email, otp });
+  return data;
+};
+export const resendOtp = async ({ email }) => {
+  const { data } = await api.post("/auth/resend-otp", { email });
+  return data;
+};
 export const login = async ({ email, password }) => {
   const { data } = await api.post("/auth/login", { email, password });
   return data;
@@ -207,6 +215,9 @@ A: Separation of concerns. Components handle UI and state. Service files handle 
           <Route path="/dashboard" element={<DashboardPage />} />
           <Route path="/dashboard/items/lost" element={<ItemsListPage type="lost" />} />
           <Route path="/dashboard/items/:id" element={<ItemDetailPage />} /> {/* route param */}
+          <Route element={<AdminRoute />}>              {/* admin role gate */}
+            <Route path="/dashboard/admin" element={<AdminPortalPage />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<NotFoundPage />} />       {/* 404 fallback */}

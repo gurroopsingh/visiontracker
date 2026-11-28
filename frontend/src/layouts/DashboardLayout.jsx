@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { NavLink, Link, useNavigate, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useSocket } from "../context/SocketContext.jsx";
@@ -68,22 +68,55 @@ const DashboardLayout = () => {
   const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notification, setNotification] = useState(null);
+  const notificationTimerRef = useRef(null);
+
+  const clearNotification = () => {
+    if (notificationTimerRef.current) {
+      clearTimeout(notificationTimerRef.current);
+      notificationTimerRef.current = null;
+    }
+    setNotification(null);
+  };
 
   useEffect(() => {
     if (!socket) return;
-    
+
     const handleNotification = (data) => {
-      setNotification({ message: data.message || "New notification", type: "success" });
-      // Auto-clear after 5 seconds
-      setTimeout(() => setNotification(null), 5000);
+      const foundItemId = data?.foundItemId ? String(data.foundItemId) : null;
+      setNotification({
+        message: data.message || "New notification",
+        type: "success",
+        foundItemId,
+      });
+
+      if (notificationTimerRef.current) {
+        clearTimeout(notificationTimerRef.current);
+      }
+      // Give users more time to click match alerts that link to a found item
+      const durationMs = foundItemId ? 10000 : 5000;
+      notificationTimerRef.current = setTimeout(() => {
+        setNotification(null);
+        notificationTimerRef.current = null;
+      }, durationMs);
     };
 
     socket.on("notification", handleNotification);
 
     return () => {
       socket.off("notification", handleNotification);
+      if (notificationTimerRef.current) {
+        clearTimeout(notificationTimerRef.current);
+        notificationTimerRef.current = null;
+      }
     };
   }, [socket]);
+
+  const handleNotificationClick = () => {
+    if (!notification?.foundItemId) return;
+    const targetId = notification.foundItemId;
+    clearNotification();
+    navigate(`/dashboard/items/${targetId}`);
+  };
 
   const handleLogout = () => {
     logout();
@@ -223,8 +256,14 @@ const DashboardLayout = () => {
         {/* Page */}
         <main className="flex-1 p-4 lg:p-6 relative">
           {notification && (
-            <div className="absolute top-4 right-4 z-50 shadow-lg">
-              <Toast message={notification.message} type={notification.type} onClose={() => setNotification(null)} />
+            <div className="fixed top-16 right-4 left-4 sm:left-auto z-50 sm:max-w-md shadow-lg">
+              <Toast
+                message={notification.message}
+                type={notification.type}
+                onClose={clearNotification}
+                onClick={notification.foundItemId ? handleNotificationClick : undefined}
+                actionLabel={notification.foundItemId ? "Click to view found item →" : undefined}
+              />
             </div>
           )}
           <Outlet />

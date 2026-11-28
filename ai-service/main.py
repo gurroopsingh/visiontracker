@@ -19,7 +19,7 @@ from typing import Optional
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 from fastapi import FastAPI, File, UploadFile, Form, HTTPException, status
 from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
@@ -68,9 +68,10 @@ def get_model_and_processor():
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 def bytes_to_image(data: bytes) -> Image.Image:
-    """Convert raw bytes to a PIL Image, enforcing RGB mode."""
+    """Convert raw bytes to an EXIF-oriented RGB PIL Image."""
     try:
         img = Image.open(io.BytesIO(data))
+        img = ImageOps.exif_transpose(img)
         return img.convert("RGB")
     except Exception as exc:
         raise HTTPException(
@@ -79,10 +80,47 @@ def bytes_to_image(data: bytes) -> Image.Image:
         )
 
 
-def compute_embedding(image: Image.Image) -> np.ndarray:
-    """Run image through CLIP vision encoder and return L2-normalised embedding."""
+def _crop_center_ratio(image: Image.Image, ratio: float) -> Image.Image:
+    """Return a centered crop of width/height * ratio."""
+    w, h = image.size
+    if w < 32 or h < 32:
+        return image
+    new_w = max(16, int(w * ratio))
+    new_h = max(16, int(h * ratio))
+    left = (w - new_w) // 2
+    top = (h - new_h) // 2
+    return image.crop((left, top, left + new_w, top + new_h))
+
+
+def build_image_views(image: Image.Image) -> list[Image.Image]:
+    """
+    Generate multi-view augmentations so CLIP matching is resilient to:
+    - camera angle flips / mirror shots
+    - sideways / upside-down framing (90, 180, 270 deg)
+    - closer zoom vs wide framing (72% center crop)
+    - slight perspective tilt (+15 / -15 deg, cropped to avoid black corners)
+    """
+    views = [
+        image,
+        ImageOps.mirror(image),
+        _crop_center_ratio(image, 0.72),
+        image.rotate(90, expand=True),
+        image.rotate(180, expand=True),
+        image.rotate(270, expand=True),
+        _crop_center_ratio(image.rotate(15, resample=Image.BICUBIC, expand=False), 0.78),
+        _crop_center_ratio(image.rotate(-15, resample=Image.BICUBIC, expand=False), 0.78),
+    ]
+    return views
+
+
+def compute_view_embeddings(image: Image.Image) -> tuple[np.ndarray, np.ndarray]:
+    """
+    Encode multiple views of an image in a single batched CLIP forward pass.
+    Returns (mean_embedding [D], view_embeddings [V, D]), both L2-normalised.
+    """
     model, processor = get_model_and_processor()
-    inputs = processor(images=image, return_tensors="pt")
+    views = build_image_views(image)
+    inputs = processor(images=views, return_tensors="pt")
     with torch.no_grad():
         features = model.get_image_features(**inputs)
     # transformers >= 4.x may return a Tensor or a ModelOutput depending on version.
@@ -94,14 +132,77 @@ def compute_embedding(image: Image.Image) -> np.ndarray:
     elif not isinstance(features, torch.Tensor):
         # Last resort: extract first tensor value from dataclass
         features = list(features.values())[0]
-    # L2-normalise so cosine similarity == dot product
+    # L2-normalise each view embedding so cosine similarity == dot product
     features = features / features.norm(dim=-1, keepdim=True)
-    return features.squeeze().cpu().numpy()
+    view_embs = features.cpu().numpy()
+    mean_emb = view_embs.mean(axis=0)
+    mean_norm = np.linalg.norm(mean_emb)
+    if mean_norm > 0:
+        mean_emb = mean_emb / mean_norm
+    return mean_emb, view_embs
+
+
+def compute_embedding(image: Image.Image) -> np.ndarray:
+    """Return L2-normalised multi-view mean CLIP embedding for an image."""
+    mean_emb, _ = compute_view_embeddings(image)
+    return mean_emb
 
 
 def cosine_similarity(a: np.ndarray, b: np.ndarray) -> float:
     """Compute cosine similarity between two unit-norm vectors."""
     return float(np.dot(a, b))
+
+
+def compare_view_embeddings(
+    mean_a: np.ndarray,
+    views_a: np.ndarray,
+    mean_b: np.ndarray,
+    views_b: np.ndarray,
+) -> dict[str, float]:
+    """
+    Compare 8-view CLIP embeddings ([orig, mirror, crop72, rot90, rot180, rot270, tilt+15, tilt-15])
+    while avoiding L2-mean vector collapse on unrelated objects:
+    - upright_sim anchors similarity in upright/cropped/mirror space
+    - aligned_sim rewards direct mirror/crop/tilt alignment and symmetric 90/180/270 deg rotations
+      (requiring both inverse directions to agree so coincidental rotations don't spike).
+    """
+    sim_matrix = views_a @ views_b.T
+    orig_sim = float(sim_matrix[0, 0])
+
+    # Upright subset: [orig(0), mirror(1), crop72(2), tilt+15(6), tilt-15(7)]
+    upright_idx = [i for i in (0, 1, 2, 6, 7) if i < sim_matrix.shape[0] and i < sim_matrix.shape[1]]
+    upright_mean = float(np.mean(sim_matrix[np.ix_(upright_idx, upright_idx)]))
+    anchor_sim = max(orig_sim, upright_mean)
+
+    # Direct alignment with upright/mirror/crop/tilt views
+    direct_upright = float(
+        max(
+            np.max(sim_matrix[0, upright_idx]),
+            np.max(sim_matrix[upright_idx, 0]),
+        )
+    )
+
+    # Symmetric rotation consistency if views include [rot90(3), rot180(4), rot270(5)]
+    rot_candidates = []
+    if sim_matrix.shape[0] >= 6 and sim_matrix.shape[1] >= 6:
+        rot_candidates.extend([
+            float(min(sim_matrix[0, 5], sim_matrix[3, 0])),  # B rotated +90 deg vs A
+            float(min(sim_matrix[0, 3], sim_matrix[5, 0])),  # B rotated -90 deg vs A
+            float(min(sim_matrix[0, 4], sim_matrix[4, 0])),  # B rotated 180 deg vs A
+        ])
+
+    best_consistent_align = max([direct_upright, *rot_candidates])
+    best_view_sim = float(np.max(sim_matrix))
+    mean_sim = float(np.dot(mean_a, mean_b))
+    combined = 0.50 * anchor_sim + 0.50 * best_consistent_align
+
+    return {
+        "visual_similarity": combined,
+        "mean_similarity": mean_sim,
+        "upright_similarity": upright_mean,
+        "best_view_similarity": best_consistent_align,
+        "raw_best_view_similarity": best_view_sim,
+    }
 
 
 # ── App lifecycle ──────────────────────────────────────────────────────────────
@@ -146,17 +247,19 @@ def health():
 @app.post("/embed", tags=["AI"])
 async def embed(file: UploadFile = File(...)):
     """
-    Generate a CLIP image embedding for a single uploaded image.
-    Returns the embedding vector as a JSON array.
+    Generate multi-view CLIP image embeddings for a single uploaded image.
+    Returns both the aggregated mean embedding and per-view embeddings.
     """
     data = await file.read()
     image = bytes_to_image(data)
-    embedding = compute_embedding(image)
+    mean_emb, view_embs = compute_view_embeddings(image)
     return {
         "success": True,
         "model": MODEL_NAME,
-        "embedding_dim": len(embedding),
-        "embedding": embedding.tolist(),
+        "embedding_dim": len(mean_emb),
+        "num_views": int(view_embs.shape[0]),
+        "embedding": mean_emb.tolist(),
+        "view_embeddings": view_embs.tolist(),
     }
 
 
@@ -166,29 +269,39 @@ async def match(
     image_b: UploadFile = File(...),
 ):
     """
-    Compare two images and return a similarity score.
+    Compare two images using multi-view CLIP cosine similarity across
+    flipped, cropped, tilted, and rotated canonical angles.
 
     Returns:
-        similarity  — cosine similarity (0.0 – 1.0)
-        is_match    — True if similarity >= AI_MATCH_THRESHOLD
-        threshold   — the threshold used (from env)
-        model       — model name / version
+        similarity            — multi-view visual similarity (0.0 – 1.0)
+        mean_similarity       — cosine similarity of normalized mean embeddings
+        best_view_similarity  — maximum pairwise similarity across views
+        is_match              — True if similarity >= AI_MATCH_THRESHOLD
+        threshold             — the threshold used (from env)
+        model                 — model name / version
     """
     data_a, data_b = await image_a.read(), await image_b.read()
     img_a = bytes_to_image(data_a)
     img_b = bytes_to_image(data_b)
 
-    emb_a = compute_embedding(img_a)
-    emb_b = compute_embedding(img_b)
+    mean_a, views_a = compute_view_embeddings(img_a)
+    mean_b, views_b = compute_view_embeddings(img_b)
 
-    similarity = cosine_similarity(emb_a, emb_b)
+    scores = compare_view_embeddings(mean_a, views_a, mean_b, views_b)
+    similarity = scores["visual_similarity"]
     is_match = similarity >= AI_MATCH_THRESHOLD
 
-    log.info(f"/match: similarity={similarity:.4f} is_match={is_match}")
+    log.info(
+        f"/match: similarity={similarity:.4f} (mean={scores['mean_similarity']:.4f}, best_view={scores['best_view_similarity']:.4f}) is_match={is_match}"
+    )
 
     return {
         "success": True,
         "similarity": round(similarity, 6),
+        "visual_similarity": round(similarity, 6),
+        "mean_similarity": round(scores["mean_similarity"], 6),
+        "best_view_similarity": round(scores["best_view_similarity"], 6),
+        "views_compared": int(views_a.shape[0] * views_b.shape[0]),
         "match": is_match,        # alias used by Node.js matchService.js
         "is_match": is_match,
         "threshold": AI_MATCH_THRESHOLD,
@@ -214,7 +327,7 @@ async def match_batch(
     # Decode query
     query_data = await query_image.read()
     query_img = bytes_to_image(query_data)
-    query_emb = compute_embedding(query_img)
+    q_mean, q_views = compute_view_embeddings(query_img)
 
     ids = [cid.strip() for cid in candidate_ids.split(",")]
     if len(ids) != len(candidate_images):
@@ -227,11 +340,15 @@ async def match_batch(
     for cid, candidate_file in zip(ids, candidate_images):
         cdata = await candidate_file.read()
         cimg = bytes_to_image(cdata)
-        cemb = compute_embedding(cimg)
-        sim = cosine_similarity(query_emb, cemb)
+        c_mean, c_views = compute_view_embeddings(cimg)
+        scores = compare_view_embeddings(q_mean, q_views, c_mean, c_views)
+        sim = scores["visual_similarity"]
         results.append({
             "id": cid,
             "similarity": round(sim, 6),
+            "visual_similarity": round(sim, 6),
+            "mean_similarity": round(scores["mean_similarity"], 6),
+            "best_view_similarity": round(scores["best_view_similarity"], 6),
             "is_match": sim >= AI_MATCH_THRESHOLD,
         })
 

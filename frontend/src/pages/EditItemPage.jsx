@@ -4,6 +4,8 @@ import { getItemById, updateItem } from "../services/itemService.js";
 import { useAuth } from "../context/AuthContext.jsx";
 import Toast from "../components/Toast.jsx";
 import Spinner from "../components/Spinner.jsx";
+import AnglePhotoPicker from "../components/AnglePhotoPicker.jsx";
+import { validateMobileNo } from "../utils/itemValidation.js";
 
 const CATEGORIES = [
   "Electronics",
@@ -35,10 +37,11 @@ const EditItemPage = () => {
   const [color, setColor] = useState("");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState("");
+  const [mobileNo, setMobileNo] = useState("");
   const [additionalDetails, setAdditionalDetails] = useState("");
   const [status, setStatus] = useState("active");
-  const [imageFile, setImageFile] = useState(null);
-  const [existingImageUrl, setExistingImageUrl] = useState(null);
+  const [imageFiles, setImageFiles] = useState([]);
+  const [existingImageUrls, setExistingImageUrls] = useState([]);
 
   // UI state
   const [loading, setLoading] = useState(true);
@@ -55,9 +58,9 @@ const EditItemPage = () => {
         const i = data.item;
         setItem(i);
 
-        // Ownership guard — redirect if not the owner
+        // Ownership or admin guard — redirect if neither owner nor admin
         const ownerId = i.reportedBy?._id || i.reportedBy;
-        if (user && ownerId?.toString() !== user.id?.toString()) {
+        if (user && user.role !== "admin" && ownerId?.toString() !== user.id?.toString()) {
           navigate(`/dashboard/items/${id}`, { replace: true });
           return;
         }
@@ -70,9 +73,16 @@ const EditItemPage = () => {
         setColor(i.color || "");
         setLocation(i.location || "");
         setDate(i.date ? i.date.substring(0, 10) : "");
+        setMobileNo(i.mobileNo || "");
         setAdditionalDetails(i.additionalDetails || "");
         setStatus(i.status || "active");
-        setExistingImageUrl(i.imageUrl || null);
+        const imgs =
+          Array.isArray(i.imageUrls) && i.imageUrls.length > 0
+            ? i.imageUrls
+            : i.imageUrl
+            ? [i.imageUrl]
+            : [];
+        setExistingImageUrls(imgs);
       } catch (err) {
         setError(err.message);
       } finally {
@@ -88,7 +98,7 @@ const EditItemPage = () => {
     if (!category) return "Please select a category.";
     if (!location.trim()) return "Location is required.";
     if (!date) return "Date is required.";
-    return null;
+    return validateMobileNo(mobileNo, { required: false });
   };
 
   const handleSubmit = async (e) => {
@@ -112,11 +122,13 @@ const EditItemPage = () => {
       formData.append("color", color);
       formData.append("location", location);
       formData.append("date", date);
+      formData.append("mobileNo", mobileNo.trim());
       formData.append("additionalDetails", additionalDetails);
       formData.append("status", status);
-      if (imageFile) {
-        formData.append("image", imageFile);
-      }
+      formData.append("existingImageUrls", JSON.stringify(existingImageUrls));
+      imageFiles.forEach((file) => {
+        formData.append("images", file);
+      });
 
       await updateItem(id, formData);
       setSuccess("Item updated successfully!");
@@ -250,6 +262,18 @@ const EditItemPage = () => {
           />
         </Field>
 
+        {/* Mobile No */}
+        <Field label="Mobile No" htmlFor="edit-mobile">
+          <input
+            id="edit-mobile"
+            type="tel"
+            value={mobileNo}
+            onChange={(e) => setMobileNo(e.target.value)}
+            placeholder="e.g., +91 98765 43210"
+            className={inputClass}
+          />
+        </Field>
+
         {/* Status */}
         <Field label="Status" htmlFor="edit-status">
           <select
@@ -275,37 +299,18 @@ const EditItemPage = () => {
           />
         </Field>
 
-        {/* Image */}
-        <Field label="Photo" htmlFor="edit-image">
-          {existingImageUrl && !imageFile && (
-            <div className="mb-3">
-              <img
-                src={existingImageUrl}
-                alt="Current item"
-                className="h-32 rounded-xl object-cover border border-slate-200"
-              />
-              <p className="text-xs text-slate-400 mt-1">Current image — upload a new one to replace it.</p>
-            </div>
-          )}
-          <div className="border-2 border-dashed border-slate-200 rounded-lg p-5 text-center hover:border-indigo-300 transition-colors">
-            <input
-              id="edit-image"
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => setImageFile(e.target.files[0])}
-            />
-            <label htmlFor="edit-image" className="cursor-pointer">
-              <svg className="w-7 h-7 text-slate-300 mx-auto mb-1.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              {imageFile ? (
-                <p className="text-sm text-indigo-600 font-medium">{imageFile.name}</p>
-              ) : (
-                <p className="text-sm text-slate-400">Click to upload new photo (optional)</p>
-              )}
-            </label>
-          </div>
+        {/* Multi-angle Photos */}
+        <Field label="Photos from different angles (optional, up to 4)" htmlFor="edit-image">
+          <AnglePhotoPicker
+            inputId="edit-image"
+            files={imageFiles}
+            onFilesChange={setImageFiles}
+            existingUrls={existingImageUrls}
+            onRemoveExisting={(url) =>
+              setExistingImageUrls((prev) => prev.filter((u) => u !== url))
+            }
+            maxFiles={4}
+          />
         </Field>
 
         {/* Submit */}

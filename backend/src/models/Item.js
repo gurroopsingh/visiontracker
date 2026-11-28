@@ -55,6 +55,19 @@ const itemSchema = new mongoose.Schema(
       type: Date,
       required: [true, "Date is required"],
     },
+    mobileNo: {
+      type: String,
+      trim: true,
+      default: "",
+      validate: {
+        validator: (value) => {
+          if (!value) return true;
+          const digits = value.replace(/\D/g, "");
+          return /^[+]?[\d\s()-]{7,20}$/.test(value) && digits.length >= 7 && digits.length <= 15;
+        },
+        message: "Please provide a valid mobile number (7-15 digits).",
+      },
+    },
     additionalDetails: {
       type: String,
       trim: true,
@@ -63,13 +76,54 @@ const itemSchema = new mongoose.Schema(
     imageUrl: {
       type: String,
       default: null,
-      // Phase 2: will be populated by Multer / cloud storage upload
+      // Primary image URL (first entry of imageUrls for backward compatibility)
+    },
+    imageUrls: {
+      type: [String],
+      default: [],
     },
     status: {
       type: String,
       enum: ["active", "resolved", "closed"],
       default: "active",
     },
+    verifiedRecovered: {
+      type: Boolean,
+      default: false,
+    },
+    verifiedRecoveredAt: {
+      type: Date,
+      default: null,
+    },
+    verifiedRecoveredBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+    flags: [
+      {
+        reportedBy: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+          required: true,
+        },
+        reason: {
+          type: String,
+          enum: ["fake", "duplicate", "spam", "other"],
+          required: true,
+        },
+        details: {
+          type: String,
+          trim: true,
+          maxlength: [300, "Report details cannot exceed 300 characters"],
+          default: "",
+        },
+        createdAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
     // Reference to the User who reported this item
     reportedBy: {
       type: mongoose.Schema.Types.ObjectId,

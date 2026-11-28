@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import Item from "../models/Item.js";
+import Match from "../models/Match.js";
 import logger from "../utils/logger.js";
 import { getCache, setCache, invalidateCache } from "../config/redis.js";
 import { runMatchSearch } from "../services/matchService.js";
@@ -13,10 +14,32 @@ const ALLOWED_SORT_FIELDS = new Set([
   "status",
 ]);
 
+const invalidateItemCaches = async (ownerId) => {
+  await Promise.all([
+    invalidateCache(`items:user:${ownerId.toString()}:*`),
+    invalidateCache("items:admin:*"),
+  ]);
+};
+
+const extractUploadedUrls = (req) => {
+  const urls = [];
+  if (Array.isArray(req.files?.images)) {
+    urls.push(...req.files.images.map((f) => `/uploads/${f.filename}`));
+  }
+  if (Array.isArray(req.files?.image)) {
+    urls.push(...req.files.image.map((f) => `/uploads/${f.filename}`));
+  }
+  if (req.file) {
+    const legacyUrl = `/uploads/${req.file.filename}`;
+    if (!urls.includes(legacyUrl)) urls.push(legacyUrl);
+  }
+  return urls.slice(0, 4);
+};
+
 /**
- * @desc    Get all items with optional filters, pagination, and sorting
+ * @desc    Get items (all campus items for admins; own items for students)
  * @route   GET /api/items
- * @access  Public
+ * @access  Private (requires protect middleware)
  *
  * Query params:
  *   type      — "lost" | "found"
@@ -29,7 +52,7 @@ const ALLOWED_SORT_FIELDS = new Set([
  */
 const getItems = async (req, res, next) => {
   try {
-    const { type, category, status, search, sort } = req.query;
+    const { type, category, status, location, startDate, endDate, search, sort } = req.query;
 
     // ── Pagination ────────────────────────────────────────────────────────────
     const page = Math.max(1, parseInt(req.query.page, 10) || 1);
@@ -48,26 +71,47 @@ const getItems = async (req, res, next) => {
       // Silently ignore invalid sort fields — don't expose internal field names
     }
 
-    // ── Filters ───────────────────────────────────────────────────────────────
-    const filter = {};
+    // ── Filters (admins see all campus items; students see only their own) ────
+    const isAdmin = req.user.role === "admin";
+    const filter = isAdmin ? {} : { reportedBy: req.user._id };
     if (type && ["lost", "found"].includes(type)) filter.type = type;
     if (category) filter.category = category;
     if (status && ["active", "resolved", "closed"].includes(status))
       filter.status = status;
+    if (location && location.trim()) {
+      const escapedLoc = location.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.location = { $regex: escapedLoc, $options: "i" };
+    }
+    if (startDate || endDate) {
+      const dateQuery = {};
+      if (startDate && !Number.isNaN(Date.parse(startDate))) {
+        dateQuery.$gte = new Date(startDate);
+      }
+      if (endDate && !Number.isNaN(Date.parse(endDate))) {
+        const end = new Date(endDate);
+        end.setUTCHours(23, 59, 59, 999);
+        dateQuery.$lte = end;
+      }
+      if (Object.keys(dateQuery).length > 0) filter.date = dateQuery;
+    }
     if (search) {
       const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       filter.$or = [
         { title: { $regex: escapedSearch, $options: "i" } },
         { description: { $regex: escapedSearch, $options: "i" } },
         { location: { $regex: escapedSearch, $options: "i" } },
+        { brand: { $regex: escapedSearch, $options: "i" } },
+        { color: { $regex: escapedSearch, $options: "i" } },
       ];
     }
 
-    // ── Redis Cache Check ─────────────────────────────────────────────────────
-    const cacheKey = `items:${JSON.stringify({ type, category, status, search, sortObj, skip, limit })}`;
+    // ── Redis Cache Check (scoped per role/userId) ────────────────────────────
+    const userId = req.user._id.toString();
+    const cachePrefix = isAdmin ? "items:admin" : `items:user:${userId}`;
+    const cacheKey = `${cachePrefix}:${JSON.stringify({ type, category, status, location, startDate, endDate, search, sortObj, skip, limit })}`;
     const cachedData = await getCache(cacheKey);
     if (cachedData) {
-      logger.debug("Items fetched from cache", { event: "items_listed_cache", page, limit });
+      logger.debug("Items fetched from cache", { event: "items_listed_cache", userId, page, limit });
       return res.status(200).json(cachedData);
     }
 
@@ -83,7 +127,7 @@ const getItems = async (req, res, next) => {
 
     logger.debug("Items fetched from DB", {
       event: "items_listed_db",
-      filter,
+      userId,
       page,
       limit,
       total,
@@ -166,10 +210,37 @@ const getMyItems = async (req, res, next) => {
   }
 };
 
+const getItemAccess = async (item, reqUser) => {
+  const isOwner =
+    (item.reportedBy?._id?.toString() || item.reportedBy?.toString()) ===
+    reqUser._id.toString();
+  const isAdmin = reqUser.role === "admin";
+
+  let isMatchedOwner = false;
+  let userLostIds = [];
+  if (!isOwner && !isAdmin && item.type === "found") {
+    const userLostItems = await Item.find({
+      reportedBy: reqUser._id,
+      type: "lost",
+    }).select("_id");
+    userLostIds = userLostItems.map((i) => i._id);
+    if (userLostIds.length > 0) {
+      const matchDoc = await Match.exists({
+        foundItem: item._id,
+        lostItem: { $in: userLostIds },
+        status: { $ne: "rejected" },
+      });
+      isMatchedOwner = Boolean(matchDoc);
+    }
+  }
+
+  return { isOwner, isAdmin, isMatchedOwner, userLostIds };
+};
+
 /**
- * @desc    Get single item by id
+ * @desc    Get single item by id (owner or AI-matched lost-item owner)
  * @route   GET /api/items/:id
- * @access  Public
+ * @access  Private (requires protect middleware)
  */
 const getItemById = async (req, res, next) => {
   try {
@@ -180,15 +251,30 @@ const getItemById = async (req, res, next) => {
         .json({ success: false, message: "Item not found." });
     }
 
-    const item = await Item.findById(req.params.id).populate(
-      "reportedBy",
-      "name email"
-    );
+    const item = await Item.findById(req.params.id)
+      .populate("reportedBy", "name email")
+      .populate("verifiedRecoveredBy", "name email")
+      .populate("flags.reportedBy", "name email");
 
     if (!item) {
       return res
         .status(404)
         .json({ success: false, message: "Item not found." });
+    }
+
+    const { isOwner, isMatchedOwner, isAdmin } = await getItemAccess(item, req.user);
+
+    if (!isOwner && !isMatchedOwner && !isAdmin) {
+      logger.warn("Unauthorized item view attempt", {
+        event: "item_view_forbidden",
+        itemId: item._id,
+        requesterId: req.user._id,
+        ownerId: item.reportedBy?._id,
+      });
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to view this item.",
+      });
     }
 
     res.status(200).json({ success: true, item });
@@ -212,8 +298,11 @@ const reportLostItem = async (req, res, next) => {
       color,
       location,
       date,
+      mobileNo,
       additionalDetails,
     } = req.body;
+
+    const uploadedUrls = extractUploadedUrls(req);
 
     const item = await Item.create({
       type: "lost",
@@ -224,9 +313,11 @@ const reportLostItem = async (req, res, next) => {
       color,
       location,
       date,
+      mobileNo,
       additionalDetails,
       reportedBy: req.user._id,
-      imageUrl: req.file ? `/uploads/${req.file.filename}` : null,
+      imageUrl: uploadedUrls[0] || null,
+      imageUrls: uploadedUrls,
     });
 
     const populated = await item.populate("reportedBy", "name email");
@@ -236,10 +327,14 @@ const reportLostItem = async (req, res, next) => {
       itemId: item._id,
       type: "lost",
       userId: req.user._id,
+      imageCount: uploadedUrls.length,
     });
 
-    // Invalidate item feed cache
-    await invalidateCache("items:*");
+    // Invalidate item feed cache for this user and admins
+    await invalidateItemCaches(req.user._id);
+
+    // Bidirectional AI match search: scan existing active found items
+    setImmediate(() => runMatchSearch(item));
 
     res.status(201).json({ success: true, item: populated });
   } catch (error) {
@@ -262,8 +357,11 @@ const reportFoundItem = async (req, res, next) => {
       color,
       location,
       date,
+      mobileNo,
       additionalDetails,
     } = req.body;
+
+    const uploadedUrls = extractUploadedUrls(req);
 
     const item = await Item.create({
       type: "found",
@@ -274,9 +372,11 @@ const reportFoundItem = async (req, res, next) => {
       color,
       location,
       date,
+      mobileNo,
       additionalDetails,
       reportedBy: req.user._id,
-      imageUrl: req.file ? `/uploads/${req.file.filename}` : null,
+      imageUrl: uploadedUrls[0] || null,
+      imageUrls: uploadedUrls,
     });
 
     const populated = await item.populate("reportedBy", "name email");
@@ -286,10 +386,11 @@ const reportFoundItem = async (req, res, next) => {
       itemId: item._id,
       type: "found",
       userId: req.user._id,
+      imageCount: uploadedUrls.length,
     });
 
-    // Invalidate item feed cache
-    await invalidateCache("items:*");
+    // Invalidate item feed cache for this user and admins
+    await invalidateItemCaches(req.user._id);
 
     // Trigger async AI match search (fire-and-forget — does not block response)
     // Only runs if the found item has an image; errors are swallowed inside runMatchSearch
@@ -322,8 +423,9 @@ const updateItem = async (req, res, next) => {
         .json({ success: false, message: "Item not found." });
     }
 
-    // Only the reporter can update
-    if (item.reportedBy.toString() !== req.user._id.toString()) {
+    // Only the reporter or an admin can update
+    const isAdmin = req.user.role === "admin";
+    if (item.reportedBy.toString() !== req.user._id.toString() && !isAdmin) {
       logger.warn("Unauthorized item update attempt", {
         event: "item_update_forbidden",
         itemId: item._id,
@@ -344,6 +446,7 @@ const updateItem = async (req, res, next) => {
       "color",
       "location",
       "date",
+      "mobileNo",
       "additionalDetails",
       "status",
     ];
@@ -354,8 +457,36 @@ const updateItem = async (req, res, next) => {
       }
     });
 
-    if (req.file) {
-      item.imageUrl = `/uploads/${req.file.filename}`;
+    const uploadedUrls = extractUploadedUrls(req);
+    let keptExistingUrls = null;
+
+    if (req.body.existingImageUrls !== undefined) {
+      let parsed = req.body.existingImageUrls;
+      if (typeof parsed === "string") {
+        try {
+          parsed = JSON.parse(parsed);
+        } catch {
+          parsed = parsed ? [parsed] : [];
+        }
+      }
+      if (!Array.isArray(parsed)) parsed = [];
+      const currentUrls = new Set(
+        Array.isArray(item.imageUrls) && item.imageUrls.length > 0
+          ? item.imageUrls
+          : item.imageUrl
+          ? [item.imageUrl]
+          : []
+      );
+      keptExistingUrls = parsed.filter((u) => typeof u === "string" && currentUrls.has(u));
+    }
+
+    if (keptExistingUrls !== null) {
+      const merged = [...keptExistingUrls, ...uploadedUrls].slice(0, 4);
+      item.imageUrls = merged;
+      item.imageUrl = merged[0] || null;
+    } else if (uploadedUrls.length > 0) {
+      item.imageUrls = uploadedUrls;
+      item.imageUrl = uploadedUrls[0];
     }
 
     await item.save();
@@ -367,8 +498,12 @@ const updateItem = async (req, res, next) => {
       userId: req.user._id,
     });
 
-    // Invalidate item feed cache
-    await invalidateCache("items:*");
+    // Invalidate item feed cache for the item's owner and admins
+    await invalidateItemCaches(item.reportedBy._id);
+
+    if (uploadedUrls.length > 0 && item.status === "active") {
+      setImmediate(() => runMatchSearch(item));
+    }
 
     res.status(200).json({ success: true, item });
   } catch (error) {
@@ -377,7 +512,7 @@ const updateItem = async (req, res, next) => {
 };
 
 /**
- * @desc    Delete an item (owner only)
+ * @desc    Delete an item (owner or admin only)
  * @route   DELETE /api/items/:id
  * @access  Private
  */
@@ -397,7 +532,8 @@ const deleteItem = async (req, res, next) => {
         .json({ success: false, message: "Item not found." });
     }
 
-    if (item.reportedBy.toString() !== req.user._id.toString()) {
+    const isAdmin = req.user.role === "admin";
+    if (item.reportedBy.toString() !== req.user._id.toString() && !isAdmin) {
       logger.warn("Unauthorized item delete attempt", {
         event: "item_delete_forbidden",
         itemId: item._id,
@@ -410,7 +546,11 @@ const deleteItem = async (req, res, next) => {
       });
     }
 
+    const ownerId = item.reportedBy.toString();
     await item.deleteOne();
+    await Match.deleteMany({
+      $or: [{ lostItem: item._id }, { foundItem: item._id }],
+    });
 
     logger.info("Item deleted", {
       event: "item_deleted",
@@ -418,10 +558,151 @@ const deleteItem = async (req, res, next) => {
       userId: req.user._id,
     });
 
-    // Invalidate item feed cache
-    await invalidateCache("items:*");
+    // Invalidate item feed cache for the item's owner and admins
+    await invalidateItemCaches(ownerId);
 
     res.status(200).json({ success: true, message: "Item deleted." });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Verify an item as recovered (owner, AI-matched lost-item owner, or admin)
+ * @route   PATCH /api/items/:id/verify-recovery
+ * @access  Private
+ */
+const verifyItemRecovery = async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Item not found." });
+    }
+
+    const item = await Item.findById(req.params.id);
+    if (!item) {
+      return res.status(404).json({ success: false, message: "Item not found." });
+    }
+
+    const { isOwner, isMatchedOwner, isAdmin, userLostIds } = await getItemAccess(item, req.user);
+    if (!isOwner && !isMatchedOwner && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to verify recovery for this item.",
+      });
+    }
+
+    item.verifiedRecovered = true;
+    item.verifiedRecoveredAt = new Date();
+    item.verifiedRecoveredBy = req.user._id;
+    item.status = "resolved";
+    await item.save();
+
+    if (isMatchedOwner && userLostIds.length > 0) {
+      await Match.updateMany(
+        { foundItem: item._id, lostItem: { $in: userLostIds }, status: "pending" },
+        { $set: { status: "accepted" } }
+      );
+      await invalidateItemCaches(req.user._id);
+    }
+
+    await invalidateItemCaches(item.reportedBy);
+    await item.populate([
+      { path: "reportedBy", select: "name email" },
+      { path: "verifiedRecoveredBy", select: "name email" },
+      { path: "flags.reportedBy", select: "name email" },
+    ]);
+
+    logger.info("Item recovery verified", {
+      event: "item_recovery_verified",
+      itemId: item._id,
+      verifiedBy: req.user._id,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "Item marked as recovered and verified.",
+      item,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+/**
+ * @desc    Report a fake, duplicate, or spam listing for admin review
+ * @route   POST /api/items/:id/flag
+ * @access  Private
+ */
+const flagItemListing = async (req, res, next) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Item not found." });
+    }
+
+    const { reason, details } = req.body;
+    if (!["fake", "duplicate", "spam", "other"].includes(reason)) {
+      return res.status(400).json({
+        success: false,
+        message: "Report reason must be 'fake', 'duplicate', 'spam', or 'other'.",
+      });
+    }
+
+    const item = await Item.findById(req.params.id);
+    if (!item) {
+      return res.status(404).json({ success: false, message: "Item not found." });
+    }
+
+    const { isOwner, isMatchedOwner, isAdmin } = await getItemAccess(item, req.user);
+    if (!isOwner && !isMatchedOwner && !isAdmin) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to report this listing.",
+      });
+    }
+
+    if (isOwner) {
+      return res.status(400).json({
+        success: false,
+        message: "You cannot flag your own listing.",
+      });
+    }
+
+    const alreadyFlagged = item.flags.some(
+      (f) => f.reportedBy.toString() === req.user._id.toString()
+    );
+    if (alreadyFlagged) {
+      return res.status(400).json({
+        success: false,
+        message: "You have already reported this listing.",
+      });
+    }
+
+    item.flags.push({
+      reportedBy: req.user._id,
+      reason,
+      details: details ? String(details).trim().slice(0, 300) : "",
+    });
+    await item.save();
+    await invalidateItemCaches(item.reportedBy);
+
+    await item.populate([
+      { path: "reportedBy", select: "name email" },
+      { path: "verifiedRecoveredBy", select: "name email" },
+      { path: "flags.reportedBy", select: "name email" },
+    ]);
+
+    logger.info("Item listing flagged", {
+      event: "item_flagged",
+      itemId: item._id,
+      reportedBy: req.user._id,
+      reason,
+    });
+
+    res.status(201).json({
+      success: true,
+      message: "Listing reported for admin review.",
+      item,
+    });
   } catch (error) {
     next(error);
   }
@@ -435,4 +716,6 @@ export {
   reportFoundItem,
   updateItem,
   deleteItem,
+  verifyItemRecovery,
+  flagItemListing,
 };

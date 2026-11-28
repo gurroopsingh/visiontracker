@@ -40,8 +40,14 @@ export const upload = multer({
   fileFilter,
   limits: {
     fileSize: MAX_FILE_SIZE_MB * 1024 * 1024,
+    files: 4,
   },
 });
+
+export const uploadItemImages = upload.fields([
+  { name: "images", maxCount: 4 },
+  { name: "image", maxCount: 4 },
+]);
 
 /**
  * Custom middleware to handle Multer errors gracefully.
@@ -52,6 +58,12 @@ export const handleUploadError = (err, req, res, next) => {
       return res.status(400).json({
         success: false,
         message: `File is too large. Maximum size is ${MAX_FILE_SIZE_MB}MB.`,
+      });
+    }
+    if (err.code === "LIMIT_FILE_COUNT" || err.code === "LIMIT_UNEXPECTED_FILE") {
+      return res.status(400).json({
+        success: false,
+        message: "You can upload up to 4 angle photos per item.",
       });
     }
     return res.status(400).json({ success: false, message: err.message });

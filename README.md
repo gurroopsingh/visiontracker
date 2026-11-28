@@ -2,39 +2,39 @@
 
 > **Course:** Back End Engineering (24CAI0303)  
 > **University:** Chitkara University  
-> **Phases:** Phase 1 (Frontend + REST API) · Phase 2 (AI Matching + Real-time) — Both Complete
+> **Status:** Phase 1, Phase 2 & Final Enhancements Complete
 
 ---
 
 ## Problem Statement
 
-Students on campus lose belongings daily — laptops, ID cards, water bottles, keys. The current process is informal: WhatsApp groups, noticeboard photos, word of mouth. There is no central system, no search, and no matching. VisionTracker solves this with a structured digital platform where students can report and browse lost and found items, upload photos, and receive AI-driven match alerts in real time.
+Students on campus lose belongings daily — laptops, ID cards, water bottles, keys, backpacks. Informal channels (WhatsApp groups, notice boards, word of mouth) scatter reports across chats with no structured search, no verification, and no automated visual matching. VisionTracker centralizes lost and found reporting with email-verified authentication, multi-angle CLIP image similarity matching, real-time clickable alerts, recovery verification, fake/duplicate listing reporting, and an Admin Moderation Portal.
 
 ---
 
-## Features
+## Implemented Features
 
 | Feature | Status |
 |---------|--------|
-| User registration and login | ✅ Implemented |
-| JWT authentication & protected routes | ✅ Implemented |
-| Report Lost item (with image upload) | ✅ Implemented |
-| Report Found item (with image upload) | ✅ Implemented |
-| Browse and search items (filter, sort, paginate) | ✅ Implemented |
-| Item detail page with owner edit/delete | ✅ Implemented |
-| User profile with own reports | ✅ Implemented |
-| Multer image upload (JPEG/PNG/WebP, 5 MB limit) | ✅ Implemented |
-| CLIP-based AI image similarity matching | ✅ Implemented |
-| Async match scan on every Found report | ✅ Implemented |
-| Match document stored in MongoDB | ✅ Implemented |
-| Match accept / reject by item owner | ✅ Implemented |
-| Real-time Socket.IO notifications to item owner | ✅ Implemented |
-| Redis caching for item feeds (graceful fallback) | ✅ Implemented |
-| Rate limiting on auth routes | ✅ Implemented |
-| EJS-rendered admin panel (`/admin`) | ✅ Implemented |
-| In-memory MongoDB fallback (no local DB needed) | ✅ Implemented |
-| Docker Compose (all services) | ✅ Manifests created, local dev only |
-| Kubernetes manifests | ✅ Manifests created — **not deployed to a live cluster** |
+| User registration with email 6-digit OTP verification | ✅ Implemented |
+| Sign-in with 6-digit email OTP verification (Nodemailer SMTP) | ✅ Implemented |
+| Automated Welcome Email on account verification | ✅ Implemented |
+| JWT authentication, `bcryptjs` password hashing & protected routes | ✅ Implemented |
+| Report Lost & Found items (with contact mobile number validation) | ✅ Implemented |
+| Multi-angle photo upload (up to 4 photos per item via Multer) | ✅ Implemented |
+| Edit own reports (keep/remove existing angles + append new photos) | ✅ Implemented |
+| Advanced search & filters (keywords, category, location, status, date range, sort) | ✅ Implemented |
+| User-scoped privacy (students see own feeds; matched found items unlocked on match) | ✅ Implemented |
+| Multi-view angle-invariant CLIP AI matching (`openai/clip-vit-base-patch32`, 8 views) | ✅ Implemented |
+| Bidirectional AI match scanning (`lost ↔ found`) + metadata fusion (category, brand, color, location) | ✅ Implemented |
+| Real-time Socket.IO match notifications (clickable toast → matched item detail page) | ✅ Implemented |
+| Match review (`Accept` / `Reject`) & Recovery Verification (`Verify Item Recovered`) | ✅ Implemented |
+| Fake / Duplicate / Spam listing reporting & admin flag moderation | ✅ Implemented |
+| Admin Portal (`/dashboard/admin`) — Stats, Items, Flagged Reports, AI Matches, User Management (List, Search, Add, Update, Role Toggle, Delete) | ✅ Implemented |
+| Redis feed caching (user/admin isolated keys, graceful DB fallback) | ✅ Implemented |
+| Rate limiting (`apiLimiter`, `authLimiter`), Winston structured logging & centralized error handling | ✅ Implemented |
+| In-memory MongoDB fallback (`MongoMemoryServer`) & automatic default admin seeding | ✅ Implemented |
+| Docker Compose & Kubernetes manifests | ✅ Manifests ready (local Docker verified; live cloud deployment pending) |
 
 ---
 
@@ -43,70 +43,64 @@ Students on campus lose belongings daily — laptops, ID cards, water bottles, k
 ### Frontend
 | Technology | Purpose |
 |------------|---------|
-| React 19 | UI library |
-| Vite | Build tool and dev server |
-| Tailwind CSS v4 | Utility-first styling |
-| React Router v7 | Client-side routing |
-| Axios | HTTP client |
-| Socket.IO Client | Real-time notifications |
-| Context API | Global authentication state |
+| React 19 | UI library (functional components + hooks) |
+| Vite 8 | Build tool & dev server proxy (`/api`, `/uploads`, `/socket.io`) |
+| Tailwind CSS v4 | Responsive utility-first styling |
+| React Router v7 | Client-side routing, nested routes, `ProtectedRoute` & `AdminRoute` |
+| Axios | HTTP client with JWT request & error response interceptors |
+| Socket.IO Client | Real-time match alert delivery |
+| Context API | Global `AuthContext` and `SocketContext` state |
 
 ### Backend
 | Technology | Purpose |
 |------------|---------|
-| Node.js 20 | Runtime |
-| Express.js | REST API framework |
-| MongoDB / Mongoose | Database and ODM |
-| bcryptjs | Password hashing |
-| jsonwebtoken | JWT auth |
-| Multer | Multipart image upload |
-| Socket.IO | Real-time WebSocket server |
-| Redis (ioredis) | Item feed caching (optional) |
-| express-rate-limit | Route-level rate limiting |
-| EJS | Server-side admin view |
-| Pino | Structured logging |
-| mongodb-memory-server | Automatic in-memory DB fallback |
+| Node.js 20+ & Express.js | REST API framework |
+| MongoDB & Mongoose | Database, schemas, indexes & population |
+| `bcryptjs` & `jsonwebtoken` | Password hashing & stateless JWT auth |
+| Nodemailer & `crypto` | Gmail SMTP OTP/Welcome emails, SHA-256 OTP hashing (`timingSafeEqual`) |
+| Multer | Multi-file image upload (`images` up to 4 files, MIME & size validation) |
+| Socket.IO | Real-time user-mapped notifications |
+| Redis (`ioredis`) | Scoped item-feed caching (optional, graceful fallback) |
+| `express-rate-limit` & Winston | Rate limiting & structured logging |
+| `mongodb-memory-server` | Automatic non-persistent fallback when MongoDB is unreachable |
 
 ### AI Microservice
 | Technology | Purpose |
 |------------|---------|
-| Python 3.10 + FastAPI | Microservice framework |
-| OpenAI CLIP (`clip-vit-base-patch32`) | Visual similarity embeddings |
-| HuggingFace Transformers | Model loading |
-| PyTorch | Inference backend |
-| Uvicorn | ASGI server |
+| Python 3.10+ & FastAPI | Microservice framework |
+| OpenAI CLIP (`openai/clip-vit-base-patch32`) | 8-view batched visual embeddings |
+| PyTorch & Transformers | CPU inference backend |
+| Pillow & NumPy | EXIF orientation normalization, view augmentation & cosine similarity |
 
 ---
 
 ## Architecture
 
 ```
-Browser (React + Vite)
-  ├─ Context API (auth state + JWT storage)
-  ├─ Socket.IO Client (real-time match notifications)
-  └─ Axios services (api.js / authService.js / itemService.js)
-       │ HTTP REST
+Browser (React 19 + Vite + Tailwind CSS)
+  ├─ Context API (AuthContext, SocketContext)
+  ├─ Routes: Public (/ /login /register) · Protected (/dashboard/*) · Admin (/dashboard/admin)
+  └─ Services (api.js, authService.js, itemService.js, adminService.js)
+       │ HTTP REST + WebSocket (/api, /uploads, /socket.io)
        ▼
-Node.js + Express (localhost:5000)
-  ├─ authRoutes  → authController  (register / login / /me)
-  ├─ itemRoutes  → itemController  (CRUD + pagination + filters)
-  │                matchController (list / accept / reject)
-  ├─ uploadMiddleware (Multer — JPEG/PNG/WebP ≤ 5 MB)
-  ├─ authMiddleware  (JWT verify)
-  ├─ rateLimiter     (express-rate-limit)
-  ├─ Socket.IO       (match_found → notify lost-item owner)
-  ├─ Redis           (item-feed cache — falls back to DB if Redis unavailable)
-  └─ matchService    (async CLIP scan on every Found report)
-       │ HTTP POST /match
+Node.js + Express API (port 5000)
+  ├─ /api/auth   → register, verify-otp, resend-otp, login, me
+  ├─ /api/items  → CRUD, advanced filters, verify-recovery, flag, matches
+  ├─ /api/admin  → stats, all items, dismiss-flags, users (list/add/update/role/delete), matches
+  ├─ emailService (Nodemailer SMTP — OTP + Welcome emails)
+  ├─ matchService (Bidirectional all-pairs CLIP + category/brand/color/location fusion)
+  ├─ Socket.IO    (real-time clickable match alerts → /dashboard/items/:id)
+  └─ Redis        (optional user/admin scoped cache)
+       │ HTTP (/embed, /match, /match-batch)
        ▼
-FastAPI AI Service (localhost:8000)
-  └─ CLIP model (openai/clip-vit-base-patch32)
-       │ cosine similarity ≥ 0.75 → is_match
+FastAPI AI Microservice (port 8000)
+  └─ CLIP (openai/clip-vit-base-patch32) — 8 augmented views per image
+       │ cosine + metadata score ≥ 0.75 → Match saved + alert emitted
        ▼
-MongoDB (local or automatic in-memory fallback)
-  ├─ users collection
-  ├─ items collection
-  └─ matches collection
+MongoDB (Atlas / Local / Automatic MongoMemoryServer fallback)
+  ├─ users   (isVerified, SHA-256 OTP fields, role)
+  ├─ items   (imageUrls[], mobileNo, verifiedRecovered, flags[])
+  └─ matches (lostItem, foundItem, similarityScore, status)
 ```
 
 ---
@@ -117,96 +111,42 @@ MongoDB (local or automatic in-memory fallback)
 visiontracker/
 ├── backend/
 │   ├── src/
-│   │   ├── config/
-│   │   │   ├── db.js          # MongoDB + in-memory fallback
-│   │   │   └── socket.js      # Socket.IO init + user→socket map
-│   │   ├── controllers/
-│   │   │   ├── authController.js
-│   │   │   ├── itemController.js
-│   │   │   └── matchController.js   # Accept / reject / list matches
-│   │   ├── middleware/
-│   │   │   ├── authMiddleware.js
-│   │   │   ├── errorMiddleware.js
-│   │   │   ├── rateLimiter.js
-│   │   │   └── uploadMiddleware.js  # Multer config + MIME filter
-│   │   ├── models/
-│   │   │   ├── User.js
-│   │   │   ├── Item.js
-│   │   │   └── Match.js             # AI match record
-│   │   ├── routes/
-│   │   │   ├── authRoutes.js
-│   │   │   └── itemRoutes.js        # Includes /matches routes
-│   │   ├── services/
-│   │   │   ├── aiService.js         # HTTP client → FastAPI
-│   │   │   └── matchService.js      # Async CLIP scan trigger
-│   │   ├── utils/
-│   │   │   ├── generateToken.js
-│   │   │   └── logger.js            # Pino structured logger
-│   │   ├── views/admin.ejs          # EJS admin page
+│   │   ├── config/          # db.js, redis.js, socket.js
+│   │   ├── controllers/     # authController.js, itemController.js, matchController.js, adminController.js
+│   │   ├── middleware/      # authMiddleware.js, errorMiddleware.js, rateLimitMiddleware.js, uploadMiddleware.js
+│   │   ├── models/          # User.js, Item.js, Match.js
+│   │   ├── routes/          # authRoutes.js, itemRoutes.js, adminRoutes.js
+│   │   ├── services/        # aiService.js, matchService.js
+│   │   ├── utils/           # emailService.js, generateToken.js, logger.js, seedAdmin.js
+│   │   ├── views/admin.ejs  # Legacy EJS diagnostics page (/admin)
 │   │   └── server.js
-│   ├── uploads/                     # Uploaded images (gitignored)
 │   ├── .env.example
 │   ├── Dockerfile
 │   └── package.json
 │
 ├── ai-service/
-│   ├── main.py          # FastAPI: /health, /embed, /match, /match-batch
-│   ├── run.py           # Uvicorn startup
+│   ├── main.py              # FastAPI: /health, /embed, /match, /match-batch
+│   ├── run.py               # Uvicorn launcher
 │   ├── requirements.txt
-│   ├── Dockerfile
-│   └── venv/            # (local only, gitignored)
+│   └── Dockerfile
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── context/AuthContext.jsx
-│   │   ├── components/
-│   │   │   ├── ProtectedRoute.jsx
-│   │   │   ├── ItemCard.jsx
-│   │   │   ├── Spinner.jsx
-│   │   │   └── Toast.jsx
-│   │   ├── layouts/DashboardLayout.jsx
-│   │   ├── pages/
-│   │   │   ├── LandingPage.jsx
-│   │   │   ├── LoginPage.jsx
-│   │   │   ├── RegisterPage.jsx
-│   │   │   ├── DashboardPage.jsx
-│   │   │   ├── ItemsListPage.jsx
-│   │   │   ├── ItemDetailPage.jsx
-│   │   │   ├── EditItemPage.jsx     # Phase 2: edit own reports
-│   │   │   ├── ReportLostPage.jsx
-│   │   │   ├── ReportFoundPage.jsx
-│   │   │   ├── ProfilePage.jsx
-│   │   │   └── NotFoundPage.jsx
-│   │   ├── services/
-│   │   │   ├── api.js
-│   │   │   ├── authService.js
-│   │   │   └── itemService.js       # Includes getMatches / acceptMatch / rejectMatch
-│   │   ├── App.jsx
-│   │   ├── main.jsx
-│   │   └── index.css
-│   ├── index.html
-│   ├── nginx.conf        # For Docker/production
+│   │   ├── components/      # AdminRoute, AnglePhotoPicker, ItemCard, OtpVerificationForm, ProtectedRoute, Spinner, Toast
+│   │   ├── context/         # AuthContext.jsx, SocketContext.jsx
+│   │   ├── layouts/         # DashboardLayout.jsx
+│   │   ├── pages/           # Landing, Login, Register, Dashboard, ItemsList, ItemDetail, EditItem, ReportLost, ReportFound, Profile, AdminPortal, NotFound
+│   │   ├── services/        # api.js, authService.js, itemService.js, adminService.js
+│   │   ├── utils/           # itemValidation.js
+│   │   └── App.jsx
+│   ├── nginx.conf
 │   ├── Dockerfile
-│   ├── vite.config.js
-│   └── package.json
+│   └── vite.config.js
 │
-├── k8s/
-│   ├── 01-mongo.yaml
-│   ├── 02-redis.yaml
-│   ├── 03-backend.yaml
-│   ├── 04-ai.yaml
-│   └── 05-frontend.yaml
-│
-├── docs/
-│   ├── Screenshots/
-│   ├── API.md
-│   ├── ARCHITECTURE.md
-│   ├── AUDIT-REPORT.md
-│   └── CLO-MAPPING.md
-│
-├── docker-compose.yml
-├── .gitignore
-└── README.md
+├── documentation/           # Project PPT & submission docs folder
+├── docs/                    # API, Architecture, Audit Report, CLO Mapping, Postman & Viva Guides
+├── k8s/                     # Kubernetes manifests
+└── docker-compose.yml
 ```
 
 ---
@@ -214,250 +154,60 @@ visiontracker/
 ## Setup Instructions
 
 ### Prerequisites
+- **Node.js** v18+
+- **Python** 3.10+
+- **MongoDB** (Atlas or local — falls back automatically to `MongoMemoryServer` if unreachable)
+- **Redis** (optional — gracefully bypassed if unavailable)
 
-| Requirement | Notes |
-|-------------|-------|
-| Node.js v18+ | [nodejs.org](https://nodejs.org) |
-| Python 3.10+ | For the AI service |
-| MongoDB | **Optional** — app falls back to in-memory DB automatically |
-| Redis | **Optional** — app skips caching gracefully if unavailable |
-
----
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/gurroopsingh/visiontracker.git
-cd visiontracker
-```
-
----
-
-### 2. Backend setup
-
-```bash
-cd backend
-cp .env.example .env   # fill in JWT_SECRET at minimum
-npm install
-npm run dev
-```
-
-Backend starts at `http://localhost:5000`  
-Health check: `http://localhost:5000/api/health`
-
-**Key `.env` variables:**
-
-```env
-PORT=5000
-NODE_ENV=development
-MONGODB_URI=mongodb://localhost:27017/visiontracker
-JWT_SECRET=your_long_random_secret_here
-JWT_EXPIRES_IN=7d
-CLIENT_URL=http://localhost:5173
-AI_SERVICE_URL=http://localhost:8000
-AI_MATCH_THRESHOLD=0.75
-REDIS_URL=redis://localhost:6379
-```
-
-> If `MONGODB_URI` is unreachable, the server auto-starts an in-memory MongoDB instance. Data is lost on restart.  
-> If Redis is unavailable, caching is silently skipped — the API still works normally.
-
----
-
-### 3. AI service setup (required for matching)
-
+### 1. AI Microservice (`port 8000`)
 ```bash
 cd ai-service
 python -m venv venv
-# Windows:
-venv\Scripts\activate
-# macOS/Linux:
-source venv/bin/activate
-
+# Windows: venv\Scripts\activate   |   macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
 python run.py
 ```
 
-AI service starts at `http://localhost:8000`  
-Health check: `http://localhost:8000/health`
+### 2. Backend API (`port 5000`)
+```bash
+cd backend
+cp .env.example .env   # Configure MONGODB_URI, JWT_SECRET, SMTP_*, ADMIN_*
+npm install
+npm run dev
+```
 
-> First startup downloads the CLIP model weights (~350 MB) from HuggingFace.
-
----
-
-### 4. Frontend setup
-
+### 3. Frontend (`port 5173`)
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
 
-Frontend starts at `http://localhost:5173`
-
----
-
-### 5. Docker Compose (alternative — all services at once)
-
-> **Note:** Docker Compose runs the full stack locally. Kubernetes manifests in `k8s/` exist for cluster deployment but have not been deployed to a live cluster.
-
+### 4. Docker Compose (Local Multi-Container)
 ```bash
-# From the repository root:
 docker compose up --build
 ```
 
-| Service | URL |
-|---------|-----|
-| Frontend | http://localhost:3000 |
-| Backend API | http://localhost:5000 |
-| AI Service | http://localhost:8000 |
-| MongoDB | localhost:27017 |
-| Redis | localhost:6379 |
+---
+
+## API Summary
+
+See [`docs/API.md`](docs/API.md) for complete request/response schemas and [`docs/VisionTracker.postman_collection.json`](docs/VisionTracker.postman_collection.json) for the Postman collection.
+
+- **Auth (`/api/auth`):** `POST /register`, `POST /verify-otp`, `POST /resend-otp`, `POST /login`, `GET /me`
+- **Items (`/api/items`):** `GET /` (with `type`, `category`, `status`, `location`, `startDate`, `endDate`, `search`, `sort`, `page`, `limit`), `GET /my`, `GET /:id`, `POST /lost`, `POST /found`, `PUT /:id`, `DELETE /:id`, `PATCH /:id/verify-recovery`, `POST /:id/flag`
+- **Matches (`/api/items/matches`):** `GET /`, `PATCH /:id/accept`, `PATCH /:id/reject`
+- **Admin (`/api/admin`):** `GET /stats`, `GET /items`, `PATCH /items/:id/dismiss-flags`, `GET /users`, `POST /users`, `PUT /users/:id`, `PATCH /users/:id/role`, `DELETE /users/:id`, `GET /matches`
+- **AI Service (`:8000`):** `GET /health`, `POST /embed`, `POST /match`, `POST /match-batch`
 
 ---
 
-## API Reference
+## Team Contributions
 
-### Authentication
+| Member | Primary Modules Owned |
+|--------|-----------------------|
+| **Ishpreet Singh** | UI Foundation, Tailwind Design System, Landing/404 pages, `AnglePhotoPicker`, `DashboardLayout`, `AdminPortalPage` UI, Docker Compose & Deployment readiness |
+| **Himanshu Bansal** | Express REST API, MongoDB Schemas (`Item`, `User`, `Match`), `itemController`, `adminController` (User CRUD & Moderation), Redis Caching, Validation, Postman & API Docs, E2E Testing |
+| **Gurroop Singh** | Auth Context & `OtpVerificationForm`, Email OTP & Welcome Email Service (`emailService.js`), FastAPI Multi-View CLIP AI Service (`main.py`), Bidirectional & Metadata Match Service (`matchService.js`), Socket.IO Clickable Alerts, Kubernetes Manifests |
 
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| GET | `/api/health` | None | Health check + uptime |
-| POST | `/api/auth/register` | None | Register new user |
-| POST | `/api/auth/login` | None | Login, returns JWT |
-| GET | `/api/auth/me` | JWT | Get current user profile |
-
-### Items
-
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| GET | `/api/items` | None | List items (`?type`, `?category`, `?search`, `?page`, `?limit`, `?sort`) |
-| GET | `/api/items/my` | JWT | Items reported by the current user |
-| GET | `/api/items/:id` | None | Single item detail |
-| POST | `/api/items/lost` | JWT | Report a lost item (multipart/form-data, optional `image`) |
-| POST | `/api/items/found` | JWT | Report a found item (triggers AI match scan) |
-| PUT | `/api/items/:id` | JWT (owner) | Update own item |
-| DELETE | `/api/items/:id` | JWT (owner) | Delete own item |
-
-### AI Matches
-
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| GET | `/api/items/matches` | JWT | List AI matches for the user's lost items |
-| PATCH | `/api/items/matches/:id/accept` | JWT (owner) | Accept a match |
-| PATCH | `/api/items/matches/:id/reject` | JWT (owner) | Reject a match |
-
-### Admin
-
-| Method | Endpoint | Auth | Description |
-|--------|----------|------|-------------|
-| GET | `/admin` | `ADMIN_SECRET` header | EJS admin dashboard |
-
-### AI Microservice (port 8000)
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/health` | Service + model status |
-| POST | `/match` | Compare two images → `{ similarity, match, threshold }` |
-| POST | `/match-batch` | One image vs many candidates |
-
-See [`docs/API.md`](docs/API.md) for full request/response schemas.
-
----
-
-## AI Matching — How It Works
-
-1. User reports a **Found** item and optionally uploads a photo.
-2. The backend fires an **async** `runMatchSearch()` (non-blocking — response returns immediately).
-3. `matchService.js` fetches all active **Lost** items that have images.
-4. For each candidate, it calls `POST /match` on the FastAPI AI service.
-5. The AI service computes **cosine similarity** between the two CLIP embeddings.
-6. If `similarity ≥ 0.75`, a `Match` document is saved in MongoDB.
-7. The lost-item owner receives a **real-time Socket.IO notification** (`notification` event, `type: "match"`).
-
-**Verified similarity scores (from E2E test):**
-
-| Pair | Score | Result |
-|------|-------|--------|
-| Same backpack (variant) | 0.9957 | ✅ MATCH |
-| Backpack vs Bicycle | 0.7036 | ❌ NO MATCH |
-
----
-
-## Real-Time Notifications
-
-The frontend connects to Socket.IO on login. The client emits a `register` event with the user's `_id` to associate the socket with the user. When an AI match is found, the server emits a `notification` event directly to that socket:
-
-```js
-// Client side
-socket.emit("register", user._id);
-socket.on("notification", (payload) => {
-  if (payload.type === "match") showToast(payload.message);
-});
-```
-
----
-
-## Known Limitations
-
-| Limitation | Detail |
-|------------|--------|
-| In-memory DB | Data is **not persistent** across server restarts when MongoDB is unavailable |
-| Redis optional | No caching when Redis is not running (fallback to DB on every request) |
-| AI service startup | CLIP model downloads ~350 MB on first run |
-| Kubernetes | Manifests created and validated — **not deployed** to a live cluster |
-| Socket.IO scaling | Single-server Socket.IO — not compatible with multi-replica deployments without Redis adapter |
-| Image storage | Uploaded images saved to local `/uploads/` disk — not an object store |
-| AI threshold | Default 0.75 cosine similarity — may produce false negatives on low-quality photos |
-
----
-
-## Screenshots
-
-<div align="center">
-  <img src="docs/Screenshots/Dashboard.png" alt="Dashboard" width="48%">
-  <img src="docs/Screenshots/Lost Items.png" alt="Lost Items Feed" width="48%">
-  <img src="docs/Screenshots/Report Found.png" alt="Report Found Item" width="48%">
-  <img src="docs/Screenshots/My Profile.png" alt="User Profile" width="48%">
-  <img src="docs/Screenshots/13-api-auth-me.png" alt="API — /auth/me" width="48%">
-  <img src="docs/Screenshots/14-api-get-items.png" alt="API — /items" width="48%">
-</div>
-
----
-
-## CLO Mapping
-
-| CLO Topic | File |
-|-----------|------|
-| useState | `LoginPage.jsx`, `RegisterPage.jsx`, `ReportLostPage.jsx`, `ReportFoundPage.jsx`, `DashboardPage.jsx` |
-| useEffect | `AuthContext.jsx`, `DashboardPage.jsx`, `ItemDetailPage.jsx`, `ProfilePage.jsx`, `ItemsListPage.jsx` |
-| Controlled Components | All form pages |
-| Context API | `frontend/src/context/AuthContext.jsx` |
-| React Router (protected routes) | `frontend/src/App.jsx`, `ProtectedRoute.jsx` |
-| Axios | `frontend/src/services/api.js` |
-| Tailwind CSS | All frontend files |
-| Express REST API | `backend/src/server.js`, `routes/`, `controllers/` |
-| MongoDB + Mongoose | `backend/src/config/db.js`, `models/` |
-| JWT Middleware | `backend/src/middleware/authMiddleware.js` |
-| Error Middleware | `backend/src/middleware/errorMiddleware.js` |
-| Multer (file upload) | `backend/src/middleware/uploadMiddleware.js` |
-| Socket.IO | `backend/src/config/socket.js`, `matchService.js` |
-| Redis caching | `backend/src/controllers/itemController.js` |
-| Rate limiting | `backend/src/middleware/rateLimiter.js` |
-| FastAPI + CLIP | `ai-service/main.py` |
-| Docker | `docker-compose.yml`, `*/Dockerfile` |
-| Kubernetes | `k8s/*.yaml` |
-
-See [`docs/CLO-MAPPING.md`](docs/CLO-MAPPING.md) for the full detailed mapping.
-
----
-
-## Team Contribution
-
-| Member | Modules Owned |
-|--------|---------------|
-| **Ishpreet Singh** | Project initialization, Frontend architecture, Tailwind UI, Landing/404 pages, Docker Compose |
-| **Himanshu Bansal** | Express REST API, MongoDB schemas, JWT security, Lost & Found feature interfaces, Redis caching, API documentation |
-| **Gurroop Singh** | Auth UI, Context API, React Router, Socket.IO real-time, FastAPI AI service, Match workflow, Kubernetes manifests, E2E testing |
-
-> Detailed contribution mapping available in [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).
+> Full file-by-file module ownership across all phases is documented in [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).

@@ -1,16 +1,33 @@
 {
   "info": {
     "_postman_id": "b3e0c0c5-3b9c-4b3d-9d45-6f8d3f1a9b2c",
-    "name": "VisionTracker Phase 2",
-    "description": "API collection for VisionTracker - Campus Lost & Found System",
+    "name": "VisionTracker API (Complete)",
+    "description": "Complete Postman collection for VisionTracker — Auth + Email OTP, Items + Advanced Filters, Recovery Verification & Flagging, AI Matches, and Admin Portal CRUD.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "item": [
     {
-      "name": "Auth",
+      "name": "Health",
       "item": [
         {
-          "name": "Register User",
+          "name": "Backend Health Check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "health"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth & Email OTP",
+      "item": [
+        {
+          "name": "Register User (Sends Signup OTP)",
           "request": {
             "method": "POST",
             "header": [
@@ -28,14 +45,14 @@
           }
         },
         {
-          "name": "Login User",
+          "name": "Login User (Sends Sign-In OTP / Direct for Dev Admin)",
           "event": [
             {
               "listen": "test",
               "script": {
                 "exec": [
                   "var jsonData = pm.response.json();",
-                  "if (jsonData.success) {",
+                  "if (jsonData.success && jsonData.token) {",
                   "    pm.environment.set(\"jwt_token\", jsonData.token);",
                   "}"
                 ],
@@ -60,6 +77,56 @@
           }
         },
         {
+          "name": "Verify Email OTP (Issues JWT + Welcome Email on Signup)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "var jsonData = pm.response.json();",
+                  "if (jsonData.success && jsonData.token) {",
+                  "    pm.environment.set(\"jwt_token\", jsonData.token);",
+                  "}"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@chitkara.edu.in\",\n  \"otp\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/verify-otp",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "verify-otp"]
+            }
+          }
+        },
+        {
+          "name": "Resend Email OTP",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"john@chitkara.edu.in\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/resend-otp",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "auth", "resend-otp"]
+            }
+          }
+        },
+        {
           "name": "Get Current User",
           "request": {
             "method": "GET",
@@ -79,21 +146,27 @@
       "name": "Items",
       "item": [
         {
-          "name": "Get All Items (with filters)",
+          "name": "Get Items (Scoped + Advanced Filters)",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
             "url": {
-              "raw": "{{baseUrl}}/api/items?page=1&limit=10&sort=-createdAt&type=lost",
+              "raw": "{{baseUrl}}/api/items?page=1&limit=12&sort=-createdAt&type=lost",
               "host": ["{{baseUrl}}"],
               "path": ["api", "items"],
               "query": [
                 { "key": "page", "value": "1" },
-                { "key": "limit", "value": "10" },
+                { "key": "limit", "value": "12" },
                 { "key": "sort", "value": "-createdAt" },
                 { "key": "type", "value": "lost", "description": "lost | found" },
                 { "key": "category", "value": "Electronics", "disabled": true },
-                { "key": "status", "value": "active", "disabled": true }
+                { "key": "status", "value": "active", "disabled": true },
+                { "key": "location", "value": "Library", "disabled": true },
+                { "key": "startDate", "value": "2026-01-01", "disabled": true },
+                { "key": "endDate", "value": "2026-12-31", "disabled": true },
+                { "key": "search", "value": "backpack", "disabled": true }
               ]
             }
           }
@@ -116,19 +189,18 @@
           "name": "Get Single Item",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
             "url": {
-              "raw": "{{baseUrl}}/api/items/:id",
+              "raw": "{{baseUrl}}/api/items/{{itemId}}",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "items", ":id"],
-              "variable": [
-                { "key": "id", "value": "REPLACE_WITH_ITEM_ID" }
-              ]
+              "path": ["api", "items", "{{itemId}}"]
             }
           }
         },
         {
-          "name": "Report Lost Item",
+          "name": "Report Lost Item (Multi-Angle Photo Upload)",
           "request": {
             "method": "POST",
             "header": [
@@ -137,11 +209,15 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "title", "value": "Lost iPhone 13", "type": "text" },
-                { "key": "description", "value": "Black case, cracked screen", "type": "text" },
+                { "key": "title", "value": "Black Dell Laptop", "type": "text" },
+                { "key": "description", "value": "Left in Library 2nd floor", "type": "text" },
                 { "key": "category", "value": "Electronics", "type": "text" },
+                { "key": "brand", "value": "Dell", "type": "text" },
+                { "key": "color", "value": "Black", "type": "text" },
                 { "key": "location", "value": "Library", "type": "text" },
-                { "key": "date", "value": "2026-10-01", "type": "text" }
+                { "key": "date", "value": "2026-12-01", "type": "text" },
+                { "key": "mobileNo", "value": "+91 98765 43210", "type": "text" },
+                { "key": "images", "type": "file", "src": [] }
               ]
             },
             "url": {
@@ -152,7 +228,7 @@
           }
         },
         {
-          "name": "Report Found Item",
+          "name": "Report Found Item (Multi-Angle + Bidirectional AI Scan)",
           "request": {
             "method": "POST",
             "header": [
@@ -161,12 +237,15 @@
             "body": {
               "mode": "formdata",
               "formdata": [
-                { "key": "title", "value": "Found AirPods", "type": "text" },
-                { "key": "description", "value": "White case, found on bench", "type": "text" },
+                { "key": "title", "value": "Black Dell Laptop Found", "type": "text" },
+                { "key": "description", "value": "Found near reading desks", "type": "text" },
                 { "key": "category", "value": "Electronics", "type": "text" },
-                { "key": "location", "value": "Park", "type": "text" },
-                { "key": "date", "value": "2026-10-02", "type": "text" },
-                { "key": "image", "type": "file", "src": [], "description": "Attach a test image" }
+                { "key": "brand", "value": "Dell", "type": "text" },
+                { "key": "color", "value": "Black", "type": "text" },
+                { "key": "location", "value": "Library", "type": "text" },
+                { "key": "date", "value": "2026-12-01", "type": "text" },
+                { "key": "mobileNo", "value": "+91 98765 11111", "type": "text" },
+                { "key": "images", "type": "file", "src": [] }
               ]
             },
             "url": {
@@ -175,53 +254,241 @@
               "path": ["api", "items", "found"]
             }
           }
+        },
+        {
+          "name": "Verify Item Recovery",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}/verify-recovery",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}", "verify-recovery"]
+            }
+          }
+        },
+        {
+          "name": "Flag Fake / Duplicate Listing",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"duplicate\",\n  \"details\": \"Duplicate listing of an earlier report.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/items/{{itemId}}/flag",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "{{itemId}}", "flag"]
+            }
+          }
         }
       ]
     },
     {
-      "name": "System",
+      "name": "AI Matches",
       "item": [
         {
-          "name": "Health Check",
+          "name": "Get Matches for User",
           "request": {
             "method": "GET",
-            "header": [],
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
             "url": {
-              "raw": "{{baseUrl}}/api/health",
+              "raw": "{{baseUrl}}/api/items/matches",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "health"]
+              "path": ["api", "items", "matches"]
+            }
+          }
+        },
+        {
+          "name": "Accept Match",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/matches/{{matchId}}/accept",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "matches", "{{matchId}}", "accept"]
+            }
+          }
+        },
+        {
+          "name": "Reject Match",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/items/matches/{{matchId}}/reject",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "items", "matches", "{{matchId}}", "reject"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Admin Portal",
+      "item": [
+        {
+          "name": "Get Admin Stats",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/stats",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "stats"]
+            }
+          }
+        },
+        {
+          "name": "List All Users",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "users"]
+            }
+          }
+        },
+        {
+          "name": "Add User (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Campus Student\",\n  \"email\": \"student@chitkara.edu.in\",\n  \"password\": \"Student@123\",\n  \"role\": \"student\",\n  \"isVerified\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "users"]
+            }
+          }
+        },
+        {
+          "name": "Update User (Admin)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Updated Student Name\",\n  \"role\": \"student\",\n  \"isVerified\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "Toggle User Role",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"admin\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users/{{userId}}/role",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "users", "{{userId}}", "role"]
+            }
+          }
+        },
+        {
+          "name": "Delete User (Cascading)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/users/{{userId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "users", "{{userId}}"]
+            }
+          }
+        },
+        {
+          "name": "List All Campus Items (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "items"]
+            }
+          }
+        },
+        {
+          "name": "Dismiss Item Flags (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/items/{{itemId}}/dismiss-flags",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "items", "{{itemId}}", "dismiss-flags"]
+            }
+          }
+        },
+        {
+          "name": "List All AI Matches (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{jwt_token}}" }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/admin/matches",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "admin", "matches"]
             }
           }
         }
       ]
     }
   ],
-  "event": [
-    {
-      "listen": "prerequest",
-      "script": {
-        "type": "text/javascript",
-        "exec": [""]
-      }
-    },
-    {
-      "listen": "test",
-      "script": {
-        "type": "text/javascript",
-        "exec": [""]
-      }
-    }
-  ],
   "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:5000",
-      "type": "string"
-    },
-    {
-      "key": "jwt_token",
-      "value": "",
-      "type": "string"
-    }
+    { "key": "baseUrl", "value": "http://localhost:5000" },
+    { "key": "jwt_token", "value": "" },
+    { "key": "itemId", "value": "" },
+    { "key": "matchId", "value": "" },
+    { "key": "userId", "value": "" }
   ]
 }

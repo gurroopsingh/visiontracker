@@ -1,13 +1,16 @@
+import fs from "fs";
 import path from "path";
 import Item from "../models/Item.js";
 import Match from "../models/Match.js";
-import { compareImages } from "./aiService.js";
+import { compareImages, embedImage, compareViewEmbeddings } from "./aiService.js";
 import { emitToUser } from "../config/socket.js";
 import logger from "../utils/logger.js";
 
 const AI_MATCH_THRESHOLD = parseFloat(process.env.AI_MATCH_THRESHOLD || "0.75");
 // Must match uploadMiddleware.js — both resolve UPLOAD_DIR from CWD (/app in Docker)
 const UPLOADS_DIR = path.resolve(process.env.UPLOAD_DIR || "uploads");
+
+const GENERIC_VALUES = new Set(["", "other", "unknown", "n/a", "na", "none"]);
 
 /**
  * Build the absolute disk path for an item's image from its imageUrl field.
@@ -20,117 +23,239 @@ const resolveImagePath = (imageUrl) => {
 };
 
 /**
- * Triggered when a found item with an image is reported.
- * Scans all active LOST items (owned by OTHER users) that also have images,
- * runs CLIP comparison, and saves a Match record + sends a Socket.IO
- * notification for every hit above the threshold.
+ * Collect unique, existing disk image paths for an item from imageUrls + imageUrl.
+ */
+const resolveItemImagePaths = (item) => {
+  const rawUrls = [];
+  if (Array.isArray(item?.imageUrls)) {
+    rawUrls.push(...item.imageUrls);
+  }
+  if (item?.imageUrl && !rawUrls.includes(item.imageUrl)) {
+    rawUrls.push(item.imageUrl);
+  }
+
+  const seenPaths = new Set();
+  const resolved = [];
+  for (const url of rawUrls) {
+    const filePath = resolveImagePath(url);
+    if (filePath && !seenPaths.has(filePath) && fs.existsSync(filePath)) {
+      seenPaths.add(filePath);
+      resolved.push(filePath);
+    }
+  }
+  return resolved;
+};
+
+const normalizeText = (value) => (value || "").toString().trim().toLowerCase();
+
+const tokenizeWords = (value) =>
+  normalizeText(value)
+    .split(/[\s,/&-]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 3 && !GENERIC_VALUES.has(w));
+
+/**
+ * Fuse multi-view CLIP visual similarity with category, brand, color, and location metadata.
+ */
+const computeMetadataAdjustment = (lostItem, foundItem, visualSimilarity) => {
+  let delta = 0;
+
+  const lostCat = normalizeText(lostItem?.category);
+  const foundCat = normalizeText(foundItem?.category);
+  if (!GENERIC_VALUES.has(lostCat) && !GENERIC_VALUES.has(foundCat)) {
+    delta += lostCat === foundCat ? 0.015 : -0.05;
+  }
+
+  const lostBrand = normalizeText(lostItem?.brand);
+  const foundBrand = normalizeText(foundItem?.brand);
+  if (!GENERIC_VALUES.has(lostBrand) && !GENERIC_VALUES.has(foundBrand)) {
+    if (
+      lostBrand === foundBrand ||
+      (lostBrand.length >= 3 && foundBrand.includes(lostBrand)) ||
+      (foundBrand.length >= 3 && lostBrand.includes(foundBrand))
+    ) {
+      delta += 0.03;
+    }
+  }
+
+  const lostColors = tokenizeWords(lostItem?.color);
+  const foundColors = new Set(tokenizeWords(foundItem?.color));
+  if (lostColors.some((token) => foundColors.has(token))) {
+    delta += 0.01;
+  }
+
+  const lostLocs = tokenizeWords(lostItem?.location);
+  const foundLocs = new Set(tokenizeWords(foundItem?.location));
+  if (lostLocs.some((token) => foundLocs.has(token))) {
+    delta += 0.015;
+  }
+
+  const finalScore = Math.max(0, Math.min(1, visualSimilarity + delta));
+  return { finalScore, delta };
+};
+
+/**
+ * Compare all uploaded angle images of sourceItem against all angle images of
+ * candidateItem and return the highest visual similarity across pairs.
+ */
+const findBestVisualMatch = async (sourcePaths, candidatePaths, embeddingCache) => {
+  let bestVisualSim = null;
+  let modelName = "openai/clip-vit-base-patch32";
+
+  for (const sPath of sourcePaths) {
+    if (!embeddingCache.has(sPath)) {
+      embeddingCache.set(sPath, await embedImage(sPath));
+    }
+    const sEmb = embeddingCache.get(sPath);
+
+    for (const cPath of candidatePaths) {
+      if (!embeddingCache.has(cPath)) {
+        embeddingCache.set(cPath, await embedImage(cPath));
+      }
+      const cEmb = embeddingCache.get(cPath);
+
+      let pairSim = null;
+      if (sEmb?.view_embeddings && cEmb?.view_embeddings) {
+        pairSim = compareViewEmbeddings(sEmb.view_embeddings, cEmb.view_embeddings);
+        if (sEmb.model) modelName = sEmb.model;
+      } else {
+        const pairRes = await compareImages(sPath, cPath);
+        if (pairRes && typeof pairRes.similarity === "number") {
+          pairSim = pairRes.similarity;
+          if (pairRes.model) modelName = pairRes.model;
+        }
+      }
+
+      if (typeof pairSim === "number" && (bestVisualSim === null || pairSim > bestVisualSim)) {
+        bestVisualSim = pairSim;
+      }
+    }
+  }
+
+  return bestVisualSim === null ? null : { visualSimilarity: bestVisualSim, model: modelName };
+};
+
+/**
+ * Triggered asynchronously when a lost or found item is reported (or re-uploaded).
+ * Scans active opposite-type items owned by other users, compares all angle images
+ * using multi-view CLIP + metadata clues, upserts Match documents, and notifies the
+ * lost-item owner via Socket.IO.
  *
  * This runs asynchronously — errors here must NEVER crash the report endpoint.
  *
- * @param {Object} foundItem - The newly created found item Mongoose document
+ * @param {Object} sourceItem - Newly created/updated lost or found Mongoose document
  */
-export const runMatchSearch = async (foundItem) => {
+export const runMatchSearch = async (sourceItem) => {
   try {
-    if (!foundItem.imageUrl) {
-      logger.info("[matchService] Skipped — found item has no image", {
+    if (!sourceItem || !["lost", "found"].includes(sourceItem.type)) {
+      return;
+    }
+
+    const sourcePaths = resolveItemImagePaths(sourceItem);
+    if (sourcePaths.length === 0) {
+      logger.info("[matchService] Skipped — item has no readable images", {
         event: "match_skip_no_image",
-        itemId: foundItem._id,
+        itemId: sourceItem._id,
+        type: sourceItem.type,
       });
       return;
     }
 
-    const foundImagePath = resolveImagePath(foundItem.imageUrl);
-    if (!foundImagePath) {
-      logger.warn("[matchService] Could not resolve image path for found item", {
-        event: "match_skip_bad_path",
-        itemId: foundItem._id,
-        imageUrl: foundItem.imageUrl,
-      });
-      return;
-    }
+    const isSourceFound = sourceItem.type === "found";
+    const candidateType = isSourceFound ? "lost" : "found";
+    const sourceOwnerId = sourceItem.reportedBy?._id || sourceItem.reportedBy;
 
-    // Bug fix ⌛: exclude lost items owned by the same user who reported the found item.
-    // A user finding their own lost item is a self-report, not a cross-user match.
-    const lostItems = await Item.find({
-      type: "lost",
+    const candidates = await Item.find({
+      type: candidateType,
       status: "active",
-      imageUrl: { $exists: true, $ne: null },
-      _id: { $ne: foundItem._id },
-      reportedBy: { $ne: foundItem.reportedBy }, // ✔ cross-user only
+      _id: { $ne: sourceItem._id },
+      reportedBy: { $ne: sourceOwnerId },
+      $or: [
+        { imageUrls: { $exists: true, $ne: [] } },
+        { imageUrl: { $exists: true, $ne: null } },
+      ],
     }).populate("reportedBy", "name email");
 
-    if (lostItems.length === 0) {
-      logger.info("[matchService] No candidate lost items from other users with images", {
+    if (candidates.length === 0) {
+      logger.info(`[matchService] No candidate ${candidateType} items from other users with images`, {
         event: "match_no_candidates",
-        foundItemId: foundItem._id,
-        reportedBy: foundItem.reportedBy,
+        sourceItemId: sourceItem._id,
+        sourceType: sourceItem.type,
       });
       return;
     }
 
     logger.info(
-      `[matchService] Starting AI match search: found=${foundItem._id} vs ${lostItems.length} lost item(s)`,
+      `[matchService] Starting AI match search: ${sourceItem.type}=${sourceItem._id} (${sourcePaths.length} angles) vs ${candidates.length} ${candidateType} item(s)`,
       {
         event: "match_search_start",
-        foundItemId: foundItem._id,
-        candidateCount: lostItems.length,
+        sourceItemId: sourceItem._id,
+        sourceType: sourceItem.type,
+        sourceAngles: sourcePaths.length,
+        candidateCount: candidates.length,
       }
     );
 
-    for (const lostItem of lostItems) {
-      const lostImagePath = resolveImagePath(lostItem.imageUrl);
-      if (!lostImagePath) {
-        logger.warn(`[matchService] Skipping lostItem=${lostItem._id} — could not resolve image path`, {
-          event: "match_skip_lost_bad_path",
-          lostItemId: lostItem._id,
-          imageUrl: lostItem.imageUrl,
+    const embeddingCache = new Map();
+
+    for (const candidate of candidates) {
+      const candidatePaths = resolveItemImagePaths(candidate);
+      if (candidatePaths.length === 0) {
+        logger.warn(`[matchService] Skipping ${candidateType}=${candidate._id} — could not resolve image paths`, {
+          event: "match_skip_bad_path",
+          candidateId: candidate._id,
         });
         continue;
       }
 
-      let result;
+      let visualResult;
       try {
-        // Call the CLIP microservice (foundImagePath first, lostImagePath second)
-        result = await compareImages(foundImagePath, lostImagePath);
+        visualResult = await findBestVisualMatch(sourcePaths, candidatePaths, embeddingCache);
       } catch (compareErr) {
         logger.error(
-          `[matchService] compareImages threw for pair found=${foundItem._id} lost=${lostItem._id}: ${compareErr.message}`,
+          `[matchService] Visual compare threw for source=${sourceItem._id} candidate=${candidate._id}: ${compareErr.message}`,
           { event: "match_compare_error", error: compareErr.message, stack: compareErr.stack }
         );
         continue;
       }
 
-      if (!result) {
+      if (!visualResult) {
         logger.warn(
-          `[matchService] AI service returned null for pair found=${foundItem._id} lost=${lostItem._id} — service unavailable`,
-          { event: "match_ai_null", foundItemId: foundItem._id, lostItemId: lostItem._id }
+          `[matchService] AI service returned null for pair source=${sourceItem._id} candidate=${candidate._id} — service unavailable`,
+          { event: "match_ai_null", sourceItemId: sourceItem._id, candidateId: candidate._id }
         );
         continue;
       }
 
+      const lostItem = isSourceFound ? candidate : sourceItem;
+      const foundItem = isSourceFound ? sourceItem : candidate;
+      const fused = computeMetadataAdjustment(lostItem, foundItem, visualResult.visualSimilarity);
+      const isMatch = fused.finalScore >= AI_MATCH_THRESHOLD;
+
       logger.info(
-        `[matchService] Similarity found=${foundItem._id} vs lost=${lostItem._id}: ${result.similarity?.toFixed(4)} (threshold=${AI_MATCH_THRESHOLD})`,
+        `[matchService] Similarity found=${foundItem._id} vs lost=${lostItem._id}: visual=${visualResult.visualSimilarity.toFixed(4)} delta=${fused.delta >= 0 ? "+" : ""}${fused.delta.toFixed(2)} final=${fused.finalScore.toFixed(4)} (threshold=${AI_MATCH_THRESHOLD})`,
         {
           event: "match_similarity",
           foundItemId: foundItem._id,
           lostItemId: lostItem._id,
-          similarity: result.similarity,
-          is_match: result.is_match,
+          visualSimilarity: visualResult.visualSimilarity,
+          metadataDelta: fused.delta,
+          similarity: fused.finalScore,
+          is_match: isMatch,
         }
       );
 
-      if (result.is_match) {
-        // Bug fix ⌛: use upsert to prevent duplicate Match records for the same pair
-        // if runMatchSearch is triggered more than once (e.g. retries, re-uploads).
+      if (isMatch) {
+        const roundedScore = Math.round(fused.finalScore * 1000000) / 1000000;
         const match = await Match.findOneAndUpdate(
           { foundItem: foundItem._id, lostItem: lostItem._id },
           {
             $setOnInsert: {
               foundItem: foundItem._id,
               lostItem: lostItem._id,
-              similarityScore: result.similarity,
-              modelVersion: result.model || "openai/clip-vit-base-patch32",
-              threshold: result.threshold ?? AI_MATCH_THRESHOLD,
+              similarityScore: roundedScore,
+              modelVersion: visualResult.model || "openai/clip-vit-base-patch32",
+              threshold: AI_MATCH_THRESHOLD,
               notified: false,
               status: "pending",
             },
@@ -143,31 +268,27 @@ export const runMatchSearch = async (foundItem) => {
           matchId: match._id,
           foundItemId: foundItem._id,
           lostItemId: lostItem._id,
-          similarity: result.similarity,
-          model: result.model,
-          wasNew: !match.notified, // approximate — true if this is first notification
+          similarity: roundedScore,
+          model: visualResult.model,
+          wasNew: !match.notified,
         });
 
         // Notify the owner of the lost item via Socket.IO
-        const ownerId = lostItem.reportedBy?._id;
-        if (ownerId) {
-          // Ensure the userId is a plain string for reliable Map lookup
+        const ownerId = lostItem.reportedBy?._id || lostItem.reportedBy;
+        if (ownerId && match.status === "pending" && !match.notified) {
           emitToUser(ownerId.toString(), "notification", {
             type: "match",
-            message: `🎉 A potential match was found for your lost item: "${lostItem.title}" (${
-              Math.round(result.similarity * 100)
-            }% confidence)`,
+            message: `🎉 A potential match was found for your lost item: "${lostItem.title}" (${Math.round(
+              roundedScore * 100
+            )}% confidence)`,
             matchId: match._id,
             foundItemId: foundItem._id,
             lostItemId: lostItem._id,
-            similarity: result.similarity,
+            similarity: roundedScore,
           });
 
-          // Mark notified only after emit attempt (even if user is offline, record the attempt)
-          if (!match.notified) {
-            await Match.findByIdAndUpdate(match._id, { notified: true });
-          }
-        } else {
+          await Match.findByIdAndUpdate(match._id, { notified: true });
+        } else if (!ownerId) {
           logger.warn(
             `[matchService] lostItem=${lostItem._id} has no reportedBy owner — cannot send notification`,
             { event: "match_no_owner", lostItemId: lostItem._id }
@@ -178,15 +299,15 @@ export const runMatchSearch = async (foundItem) => {
 
     logger.info("[matchService] AI match search complete", {
       event: "match_search_done",
-      foundItemId: foundItem._id,
+      sourceItemId: sourceItem._id,
+      sourceType: sourceItem.type,
     });
   } catch (error) {
-    // Never let match errors surface to the user — but always log them in full
     logger.error(`[matchService] runMatchSearch fatal error: ${error.message}`, {
       event: "match_search_error",
       error: error.message,
       stack: error.stack,
-      foundItemId: foundItem?._id,
+      sourceItemId: sourceItem?._id,
     });
   }
 };

@@ -6,7 +6,7 @@
 ## A. Project Overview
 
 **Q: What is VisionTracker?**  
-A: VisionTracker is a campus Lost & Found web application built as a MERN stack project. Students can register, report lost or found items, browse a searchable feed, and view item details. Phase 1 establishes the complete frontend and backend foundation. Phase 2 will add AI image matching to automatically pair lost reports with found items.
+A: VisionTracker is an AI-powered campus Lost & Found web application built as a full-stack system (React 19 + Node.js/Express + MongoDB + FastAPI/CLIP). Students register and sign in with email OTP verification, report lost or found items with up to 4 angle photos and contact details, search with advanced filters (category, location, date range, status, keywords), receive clickable real-time AI match alerts, verify recovered items or flag fake/duplicate listings, and admins moderate users and reports via the Admin Portal.
 
 **Q: What problem does it solve?**  
 A: The existing process on campus is informal — WhatsApp groups, notice boards, word of mouth. There's no central system, no search, and no matching. VisionTracker provides a structured digital platform with proper authentication, categorized search, and a clear reporting workflow.
@@ -236,23 +236,20 @@ A: Single responsibility. Routes only handle URL matching and middleware chainin
 **Step 1 — Explain Architecture (1 min)**  
 Open two terminals. Point at backend terminal: "This is our Express server running on port 5000. Point at browser: This is our React app on port 5173. The frontend communicates with the backend through REST API calls. Let me show the code — here is server.js where Express is configured, here is App.jsx where all our React routes are defined."
 
-**Step 2 — Register (1 min)**  
-"Let me register a new student account." Open `/register`. Fill form. "Notice each field is a controlled component — the value is stored in React state using useState." Submit. "The form calls authService.js which uses our Axios instance. The backend creates the user, hashes the password with bcrypt, generates a JWT, and returns it. Our AuthContext stores it in localStorage and updates global user state. React Router navigates us to the dashboard."
+**Step 2 — Register & Email OTP + Welcome Email (1 min)**  
+"Let me register or sign in." Open `/register` or `/login`. "Every field is a controlled component using `useState`. Submitting sends a cryptographic 6-digit OTP via Nodemailer SMTP (`emailService.js`), hashed with SHA-256 and verified using `crypto.timingSafeEqual`. Verifying registration fires a Welcome Email asynchronously and stores the JWT in `localStorage` via `AuthContext`."
 
-**Step 3 — Show Dashboard & Items (1 min)**  
-"We're now on the dashboard — only accessible because we're authenticated. ProtectedRoute checked our user state in AuthContext. The sidebar uses DashboardLayout which reads the user name from useAuth(). Let me navigate to Lost Items — this calls GET /api/items?type=lost, which Mongoose queries with populate to return items with reporter names."
+**Step 3 — Dashboard, Advanced Filters & Multi-Angle Reporting (1 min)**  
+"Inside `/dashboard`, `ProtectedRoute` and `DashboardLayout` wrap the pages. On Lost/Found feeds, students only see their own reports (privacy-scoped) and can filter by keywords, location, category, status, date range, and sort order. When reporting or editing an item, `AnglePhotoPicker` uploads up to 4 angle photos plus a validated mobile number."
 
-**Step 4 — Report an Item (1 min)**  
-"Let me report a lost item." Fill form. "Every input is controlled by useState. The submit handler validates client-side first, then calls itemService.js. The Axios request interceptor automatically attaches the JWT. The protect middleware on the backend verifies it, attaches req.user, and the controller creates the item with reportedBy set to my user ID."
+**Step 4 — Multi-View CLIP AI Matching, Clickable Notifications & Verification (1 min)**  
+"When a lost or found item is submitted with photos, `matchService.js` runs a bidirectional all-pairs scan via the FastAPI CLIP microservice (`8` augmented views per photo for angle/rotation invariance) fused with category, brand, color, and location metadata. Matches above `0.75` trigger a real-time Socket.IO toast — clicking it navigates straight to `/dashboard/items/:id`, where users can Accept/Reject, Verify Item Recovered, or Report Fake/Duplicate listings."
 
-**Step 5 — Show API with JWT (1 min)**  
-Open Postman or browser network tab. "Let me show the actual API. GET /api/auth/me without a token returns 401. With the JWT in the Authorization header, it returns my user profile. This is the protect middleware in authMiddleware.js — it uses jwt.verify() to decode the token and find the user."
+**Step 5 — Admin Portal (1 min)**  
+"Signing in as an admin unlocks `/dashboard/admin` via `AdminRoute` + `adminOnly` middleware, where admins view campus stats, moderate all or flagged items (dismiss flags or delete), manage AI matches, and list, search, add, update, toggle roles, or delete users."
 
-**Step 6 — Show Source Files (1 min)**  
-"Here are my key files: AuthContext.jsx — global state. api.js — Axios with interceptors. ProtectedRoute.jsx — auth guard. generateToken.js — JWT creation. authMiddleware.js — JWT verification. db.js — database connection with memory fallback."
-
-**Step 7 — Phase 2 (30 sec)**  
-"In Phase 2, when a user uploads a photo with their found item report, Multer will handle the file upload. A FastAPI Python microservice will generate a CLIP embedding of the image. These embeddings will be compared using cosine similarity to match lost items with found items. Socket.IO will send real-time notifications when a match is found."
+**Step 6 — Architecture & Verification (30 sec)**  
+Point to key files: `App.jsx`, `authController.js`, `emailService.js`, `itemController.js`, `adminController.js`, `matchService.js`, and `ai-service/main.py`.
 
 ---
 

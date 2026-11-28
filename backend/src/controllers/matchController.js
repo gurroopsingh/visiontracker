@@ -6,6 +6,7 @@
  * PATCH  /api/items/matches/:id/reject — owner of the lost item rejects match
  */
 
+import mongoose from "mongoose";
 import Match from "../models/Match.js";
 import Item from "../models/Item.js";
 
@@ -16,10 +17,13 @@ export const getMatches = async (req, res, next) => {
     const userItems = await Item.find({ reportedBy: req.user._id, type: "lost" }).select("_id");
     const userItemIds = userItems.map((i) => i._id);
 
-    const matches = await Match.find({ lostItem: { $in: userItemIds } })
-      .populate("lostItem", "title imageUrl location")
-      .populate("foundItem", "title imageUrl location")
+    const rawMatches = await Match.find({ lostItem: { $in: userItemIds } })
+      .populate("lostItem", "title imageUrl imageUrls location mobileNo")
+      .populate("foundItem", "title category imageUrl imageUrls location mobileNo date status")
       .sort({ createdAt: -1 });
+
+    // Exclude orphaned matches if either referenced item was deleted
+    const matches = rawMatches.filter((m) => m.lostItem && m.foundItem);
 
     res.status(200).json({ success: true, count: matches.length, matches });
   } catch (err) {
@@ -27,44 +31,41 @@ export const getMatches = async (req, res, next) => {
   }
 };
 
-// ── PATCH /api/items/matches/:id/accept ───────────────────────────────────────
-export const acceptMatch = async (req, res, next) => {
+// Shared handler for accepting or rejecting an owned lost-item match
+const updateMatchStatus = async (req, res, next, nextStatus) => {
   try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, message: "Match not found." });
+    }
+
     const match = await Match.findById(req.params.id).populate("lostItem");
     if (!match) return res.status(404).json({ success: false, message: "Match not found." });
 
-    // Only the owner of the lost item can accept
+    // Only the owner of the lost item or an admin can accept or reject
     const lostItem = match.lostItem;
-    if (!lostItem || lostItem.reportedBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ success: false, message: "Not authorised to accept this match." });
+    const isOwner = lostItem && lostItem.reportedBy.toString() === req.user._id.toString();
+    if (!isOwner && req.user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: `Not authorised to ${nextStatus === "accepted" ? "accept" : "reject"} this match.`,
+      });
     }
 
-    match.status = "accepted";
+    match.status = nextStatus;
     await match.save();
 
-    res.status(200).json({ success: true, message: "Match accepted.", match });
+    res.status(200).json({
+      success: true,
+      message: `Match ${nextStatus}.`,
+      match,
+    });
   } catch (err) {
     next(err);
   }
 };
+
+// ── PATCH /api/items/matches/:id/accept ───────────────────────────────────────
+export const acceptMatch = (req, res, next) => updateMatchStatus(req, res, next, "accepted");
 
 // ── PATCH /api/items/matches/:id/reject ───────────────────────────────────────
-export const rejectMatch = async (req, res, next) => {
-  try {
-    const match = await Match.findById(req.params.id).populate("lostItem");
-    if (!match) return res.status(404).json({ success: false, message: "Match not found." });
-
-    // Only the owner of the lost item can reject
-    const lostItem = match.lostItem;
-    if (!lostItem || lostItem.reportedBy.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ success: false, message: "Not authorised to reject this match." });
-    }
-
-    match.status = "rejected";
-    await match.save();
-
-    res.status(200).json({ success: true, message: "Match rejected.", match });
-  } catch (err) {
-    next(err);
-  }
-};
+export const rejectMatch = (req, res, next) => updateMatchStatus(req, res, next, "rejected");

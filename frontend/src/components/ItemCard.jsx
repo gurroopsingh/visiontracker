@@ -28,6 +28,15 @@ const ItemCard = ({ item }) => {
   const type = typeConfig[item.type] || typeConfig.lost;
   const statusStyle = statusConfig[item.status] || statusConfig.active;
 
+  const images =
+    Array.isArray(item.imageUrls) && item.imageUrls.length > 0
+      ? item.imageUrls
+      : item.imageUrl
+      ? [item.imageUrl]
+      : [];
+  const primaryImage = images[0] || null;
+  const apiBase = import.meta.env.VITE_API_URL || "";
+
   const formattedDate = item.date
     ? new Date(item.date).toLocaleDateString("en-IN", {
         day: "numeric",
@@ -49,12 +58,37 @@ const ItemCard = ({ item }) => {
           <span className={`w-1.5 h-1.5 rounded-full ${type.dot}`} />
           {type.label}
         </span>
-        <span
-          className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${statusStyle}`}
-        >
-          {item.status}
-        </span>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {images.length > 1 && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 font-medium">
+              {images.length} angles
+            </span>
+          )}
+          {item.verifiedRecovered && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 font-semibold">
+              ✓ Verified
+            </span>
+          )}
+          <span
+            className={`text-xs px-2 py-0.5 rounded-full font-medium capitalize ${statusStyle}`}
+          >
+            {item.status}
+          </span>
+        </div>
       </div>
+
+      {primaryImage && (
+        <div className="mb-3 rounded-lg overflow-hidden border border-slate-100 bg-slate-50 h-32">
+          <img
+            src={`${apiBase}${primaryImage}`}
+            alt={item.title}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              e.target.parentElement.style.display = "none";
+            }}
+          />
+        </div>
+      )}
 
       {/* Title */}
       <h3 className="font-semibold text-slate-900 text-base mb-1 group-hover:text-indigo-700 transition-colors line-clamp-1">
@@ -87,6 +121,14 @@ const ItemCard = ({ item }) => {
           </svg>
           {item.category}
         </span>
+        {item.mobileNo && (
+          <span className="flex items-center gap-1">
+            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+            </svg>
+            {item.mobileNo}
+          </span>
+        )}
       </div>
 
       {/* Reporter */}

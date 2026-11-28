@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { reportFoundItem } from "../services/itemService.js";
 import Toast from "../components/Toast.jsx";
 import Spinner from "../components/Spinner.jsx";
+import AnglePhotoPicker from "../components/AnglePhotoPicker.jsx";
+import { validateMobileNo } from "../utils/itemValidation.js";
 
 const CATEGORIES = [
   "Electronics",
@@ -29,8 +31,9 @@ const ReportFoundPage = () => {
   const [color, setColor] = useState("");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState("");
+  const [mobileNo, setMobileNo] = useState("");
   const [additionalDetails, setAdditionalDetails] = useState("");
-  const [imageFile, setImageFile] = useState(null);
+  const [imageFiles, setImageFiles] = useState([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -44,7 +47,7 @@ const ReportFoundPage = () => {
     if (!category) return "Please select a category.";
     if (!location.trim()) return "Location is required.";
     if (!date) return "Date is required.";
-    return null;
+    return validateMobileNo(mobileNo);
   };
 
   const handleSubmit = async (e) => {
@@ -69,10 +72,11 @@ const ReportFoundPage = () => {
       formData.append("color", color);
       formData.append("location", location);
       formData.append("date", date);
+      formData.append("mobileNo", mobileNo.trim());
       formData.append("additionalDetails", additionalDetails);
-      if (imageFile) {
-        formData.append("image", imageFile);
-      }
+      imageFiles.forEach((file) => {
+        formData.append("images", file);
+      });
 
       await reportFoundItem(formData);
       setSuccess("Found item reported! Someone will be very grateful.");
@@ -182,6 +186,17 @@ const ReportFoundPage = () => {
           />
         </Field>
 
+        <Field label="Mobile No *" htmlFor="found-mobile">
+          <input
+            id="found-mobile"
+            type="tel"
+            value={mobileNo}
+            onChange={(e) => setMobileNo(e.target.value)}
+            placeholder="e.g., +91 98765 43210"
+            className={inputClass}
+          />
+        </Field>
+
         <Field label="Additional Details" htmlFor="found-additional">
           <textarea
             id="found-additional"
@@ -193,30 +208,14 @@ const ReportFoundPage = () => {
           />
         </Field>
 
-        {/* Image upload UI — Phase 2 will wire this to Multer */}
-        <Field label="Photo (optional)" htmlFor="found-image">
-          <div className="border-2 border-dashed border-slate-200 rounded-lg p-6 text-center hover:border-indigo-300 transition-colors cursor-pointer">
-            <input
-              id="found-image"
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => setImageFile(e.target.files[0])}
-            />
-            <label htmlFor="found-image" className="cursor-pointer">
-              <svg className="w-8 h-8 text-slate-300 mx-auto mb-2" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
-              </svg>
-              {imageFile ? (
-                <p className="text-sm text-indigo-600 font-medium">{imageFile.name}</p>
-              ) : (
-                <>
-                  <p className="text-sm text-slate-500 font-medium">Click to upload photo</p>
-                  <p className="text-xs text-slate-400 mt-0.5">AI image matching • PNG, JPG, WebP up to 10MB</p>
-                </>
-              )}
-            </label>
-          </div>
+        {/* Multi-angle photo upload UI */}
+        <Field label="Photos from different angles (optional, up to 4)" htmlFor="found-image">
+          <AnglePhotoPicker
+            inputId="found-image"
+            files={imageFiles}
+            onFilesChange={setImageFiles}
+            maxFiles={4}
+          />
         </Field>
 
         <button

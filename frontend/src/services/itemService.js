@@ -6,7 +6,7 @@ import api from "./api.js";
  */
 
 /** Fetch all items with optional filters, pagination, and sorting
- *  Supported params: type, category, status, search, page, limit, sort
+ *  Supported params: type, category, status, location, startDate, endDate, search, page, limit, sort
  */
 export const getItems = async (filters = {}) => {
   const { data } = await api.get("/items", { params: filters });
@@ -68,5 +68,17 @@ export const acceptMatch = async (matchId) => {
 /** Reject an AI match (owner only) */
 export const rejectMatch = async (matchId) => {
   const { data } = await api.patch(`/items/matches/${matchId}/reject`);
+  return data;
+};
+
+/** Verify that an item has been recovered */
+export const verifyItemRecovery = async (id) => {
+  const { data } = await api.patch(`/items/${id}/verify-recovery`);
+  return data;
+};
+
+/** Report a fake, duplicate, or spam listing */
+export const flagItemListing = async (id, payload) => {
+  const { data } = await api.post(`/items/${id}/flag`, payload);
   return data;
 };

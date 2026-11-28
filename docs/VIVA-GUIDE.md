@@ -1,4 +1,4 @@
-# VisionTracker — Phase 1 Viva Preparation Guide
+# VisionTracker — Viva Preparation Guide (Complete System)
 **Student: Gurroop Singh | Course: 24CAI0303 | Chitkara University**
 
 ---
@@ -6,34 +6,36 @@
 # SECTION 1 — PROJECT: EVERY MEMBER MUST KNOW
 
 ## Problem Statement
-Students on campus lose belongings every day. The existing process is informal — WhatsApp groups, physical notice boards, word of mouth. There is no central tracking system, no structured search, and no matching between lost and found reports. VisionTracker is a structured digital platform where students can report lost or found items and browse a searchable, categorized feed. Phase 2 will add AI image matching to automatically pair lost reports with found items.
+Students on campus lose belongings every day. The existing process is informal — WhatsApp groups, physical notice boards, word of mouth. There is no central tracking system, no structured search, and no matching between lost and found reports. VisionTracker is a structured digital platform where students can report lost or found items with multi-angle photos, filter items by category/location/date range, verify recoveries, flag fake/duplicate listings, and receive real-time clickable AI match notifications.
 
-## Main Features (Phase 1)
-- Student registration and login with JWT
-- Dashboard with live item statistics
-- Lost and Found item feeds with search and category filters
-- Item detail page with owner-only delete
-- Report Lost Item form and Report Found Item form
-- User profile showing own reports
+## Main Features (Current Live Build)
+- Student registration & sign-in with 6-digit Email OTP verification + Welcome Email (`Nodemailer` SMTP)
+- JWT authentication (`protect` + `adminOnly`), `bcryptjs` hashing, and role-based access
+- Dashboard with user-scoped stats & live AI Matches (`Accept` / `Reject`)
+- Lost & Found feeds with Advanced Search & Filters (keywords, location, category, status, date range, sort)
+- Report Lost & Report Found forms with contact mobile number and up to 4 angle photos (`AnglePhotoPicker`)
+- Item detail page with multi-angle gallery, `tel:` contact link, `Verify Item Recovered`, `Report Fake / Duplicate`, and owner/admin Edit & Delete
+- Multi-view CLIP AI matching (`openai/clip-vit-base-patch32`, 8 views) + metadata fusion (category, brand, color, location) + clickable Socket.IO match notifications
+- Admin Portal (`/dashboard/admin`) with Stats, All/Lost/Found/Flagged Moderation, Full User CRUD (List, Search, Add, Update, Role Toggle, Delete), and AI Matches management
 
 ## Technology Stack & Why Each Was Chosen
 
 | Tech | Layer | Why |
 |------|-------|-----|
 | React 19 | Frontend UI | Component-based, efficient re-renders |
-| Vite | Build tool | Fast dev server with HMR |
-| Tailwind CSS v4 | Styling | Utility-first, no separate CSS files needed |
-| React Router v7 | Routing | Nested routes, protected routes, route params |
-| Axios | HTTP client | Interceptors for auto-attaching JWT; cleaner than fetch |
-| Context API | Global state | Lightweight auth state management without Redux overhead |
-| Node.js | Runtime | JavaScript on the server, non-blocking I/O |
-| Express.js | API framework | Minimal, easy routing and middleware |
-| MongoDB | Database | Schema-flexible, good for varied item data |
-| Mongoose | ODM | Schema validation, hooks, relationships via populate |
-| bcryptjs | Security | Industry-standard password hashing |
-| jsonwebtoken | Auth | Stateless JWT — no server session storage needed |
-| dotenv | Config | Keeps secrets out of source code |
-| cors | Security | Allows frontend (port 5173) to call backend (port 5000) |
+| Vite | Build tool | Fast dev server with HMR & proxy |
+| Tailwind CSS v4 | Styling | Utility-first, responsive design |
+| React Router v7 | Routing | Nested routes, `ProtectedRoute`, `AdminRoute`, route params |
+| Axios | HTTP client | Interceptors for auto-attaching JWT & normalizing errors |
+| Context API | Global state | `AuthContext` & `SocketContext` without Redux overhead |
+| Node.js & Express | Backend API | Modular MVC routing & middleware pipeline |
+| MongoDB & Mongoose | Database | Schema validation, hooks, refs, compound indexes |
+| Nodemailer & `crypto` | Email & OTP | SMTP OTP + Welcome emails with SHA-256 `timingSafeEqual` |
+| Multer | File upload | Multi-angle image upload (up to 4 photos, MIME/size check) |
+| FastAPI + CLIP | AI Microservice | 8-view visual similarity embeddings + cosine matching |
+| Socket.IO | Real-time | Instant match alerts that navigate to matched items |
+| Redis (`ioredis`) | Caching | Scoped feed caching with graceful DB fallback |
+| `bcryptjs` & JWT | Security | Salted password hashing + stateless authentication |
 
 ---
 
@@ -78,29 +80,19 @@ Browser (http://localhost:5173)
 6. Error handler registered LAST
 7. `app.listen(5000)` → server ready
 
-### Registration Flow
-1. User fills RegisterPage form (controlled component with useState)
-2. Frontend validates (name, email format, password ≥ 6 chars)
-3. `register()` in authService.js → `api.post("/auth/register", {name,email,password})`
-4. Axios sends POST to `/api/auth/register` (proxy → Express port 5000)
-5. `authController.register` runs:
-   - Checks required fields
-   - Checks duplicate email (`User.findOne({email})`)
-   - `User.create({...})` → triggers bcrypt pre-save hook → password hashed with salt 12
-   - `generateToken(user._id)` → `jwt.sign({id}, JWT_SECRET, {expiresIn:"7d"})`
-   - Returns `{success, token, user}`
-6. `loginUser(data.user, data.token)` called on AuthContext
-7. Token saved to `localStorage("vt_token")`
-8. `navigate("/dashboard")`
+### Registration & OTP Verification Flow
+1. User fills `RegisterPage` form (controlled component with `useState`)
+2. Frontend validates (name, email format, password ≥ 6 chars) and calls `POST /api/auth/register`
+3. `authController.register` checks duplicate verified email, saves unverified user (`isVerified: false`, `bcryptjs` salt 12 hash), generates a cryptographic 6-digit OTP (`crypto.randomInt`), stores SHA-256 hash + 10m expiry, and emails it via `emailService.sendOtpEmail`
+4. Frontend switches inline to `OtpVerificationForm` (6-digit input + 30s resend cooldown)
+5. User submits OTP → `POST /api/auth/verify-otp` checks expiry, 5-attempt lockout, and constant-time `crypto.timingSafeEqual`
+6. Backend sets `isVerified: true`, fires `sendWelcomeEmail` asynchronously via `setImmediate`, generates JWT (`generateToken`), and returns `{ success, token, user }`
+7. `loginUser(data.user, data.token)` saves `vt_token` to `localStorage` and navigates to `/dashboard`
 
 ### Login Flow
-1. User fills LoginPage form
-2. `loginService({email,password})` → `api.post("/auth/login")`
-3. `authController.login`:
-   - `User.findOne({email}).select("+password")` — password is excluded by default, must explicitly select
-   - `user.comparePassword(password)` → `bcrypt.compare(input, hash)`
-   - If match → `generateToken(user._id)` → returns token
-4. Same as registration: `loginUser()` → localStorage → navigate to /dashboard
+1. User fills `LoginPage` form → `POST /api/auth/login`
+2. `authController.login` fetches `User.findOne({email}).select("+password +emailOtpHash ...")` and verifies password with `bcrypt.compare`
+3. For standard users, issues a 6-digit Sign-In OTP (`requiresOtp: true`, reusing any active OTP inside the 30s cooldown) → user completes `OtpVerificationForm` → `POST /api/auth/verify-otp` returns JWT + user (seeded placeholder `admin@visiontracker.edu.in` signs in directly via password)
 
 ### JWT Generation & Verification Flow
 - **Generation**: `generateToken(id)` → `jwt.sign({id}, JWT_SECRET, {expiresIn:"7d"})` in `generateToken.js`
@@ -133,13 +125,11 @@ Browser (http://localhost:5173)
 6. `itemController` creates item: `Item.create({...payload, reportedBy: req.user._id, type: "lost"})`
 7. Returns created item → frontend navigates to items feed
 
-### Item Retrieval Flow
-1. `ItemsListPage` mounts → `useEffect` fires
-2. `getItems({type:"lost"})` → `api.get("/items?type=lost")`
-3. No auth required — public endpoint
-4. `itemController.getItems` → `Item.find({type, status:"active"})` with pagination
-5. `.populate("reportedBy", "name email")` — fetches user name for display
-6. Returns items array → rendered as `<ItemCard>` components
+### Item Retrieval & Privacy Flow
+1. `ItemsListPage` mounts → `useEffect` calls `getItems({ type, category, status, location, startDate, endDate, sort, search })`
+2. `protect` middleware verifies JWT and `user.isVerified`
+3. `itemController.getItems` scopes results to `reportedBy: req.user._id` for students (or all campus items for `admin`), checks user/admin-isolated Redis cache, queries MongoDB, and populates `reportedBy`
+4. `getItemById` allows access only to the owner, an `admin`, or a lost-item owner with a non-rejected AI `Match` referencing that found item (`403` otherwise)
 
 ### Error Handling Flow
 1. Controller catches error → `next(error)` or throws with `res.statusCode = 4xx`
