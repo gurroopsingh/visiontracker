@@ -213,8 +213,18 @@ Allows an authorized non-owner viewer (e.g., matched user or `admin`) to report 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
 | `GET` | `/api/items/matches` | List AI matches for the logged-in user's lost items |
-| `PATCH` | `/api/items/matches/:id/accept` | Accept a match (lost-item owner or admin) |
-| `PATCH` | `/api/items/matches/:id/reject` | Reject a match (lost-item owner or admin) |
+| `PATCH` | `/api/items/matches/:id/accept` | Accept a match (lost-item owner or admin; notifies found-item owner) |
+| `PATCH` | `/api/items/matches/:id/reject` | Reject a match (lost-item owner or admin; notifies found-item owner) |
+
+---
+
+## 5. Notifications (`/api/notifications`) — Protected
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/api/notifications` | List current user's persistent notifications (`?limit=30`) and `unreadCount` |
+| `PATCH` | `/api/notifications/:id/read` | Mark a single notification as read (owner only) |
+| `PATCH` | `/api/notifications/read-all` | Mark all unread notifications as read for current user |
 
 ---
 

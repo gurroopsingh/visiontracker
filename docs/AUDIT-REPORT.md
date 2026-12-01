@@ -79,7 +79,9 @@ This audit report maps every page, component, route, controller, middleware, and
   - `ai-service/main.py`, `ai-service/run.py`, `ai-service/requirements.txt` — FastAPI service loading `openai/clip-vit-base-patch32`, EXIF orientation normalization, 8-view batched CLIP embeddings (`/embed`, `/match`, `/match-batch`), `compare_view_embeddings`
   - `backend/src/services/aiService.js` — Node client for `/embed` & `/match` + JS `compareViewEmbeddings`
   - `backend/src/services/matchService.js` — Bidirectional (`lost ↔ found`) all-pairs multi-angle visual scan + metadata score fusion (`category`, `brand`, `color`, `location`)
-- **Real-Time Events, DB Fallback & Orchestration:**
+- **Real-Time Events, Persistent Notifications, DB Fallback & Orchestration:**
+  - `backend/src/models/Notification.js`, `backend/src/utils/notificationService.js`, `backend/src/controllers/notificationController.js`, `backend/src/routes/notificationRoutes.js` — Persistent MongoDB notification history with partial-unique `dedupeKey` and user-scoped read/read-all APIs
+  - `frontend/src/components/NotificationBell.jsx`, `frontend/src/services/notificationService.js` — Navbar notification bell with unread badge, responsive dropdown, mark read / read-all, and click-to-navigate
   - `backend/src/config/socket.js`, `frontend/src/context/SocketContext.jsx`
   - `backend/src/config/db.js` — MongoDB connection + automatic `MongoMemoryServer` fallback + `seedAdmin()`
   - `k8s/*.yaml`, `docs/CLO-MAPPING.md`, `docs/VIVA-GUIDE*.md`

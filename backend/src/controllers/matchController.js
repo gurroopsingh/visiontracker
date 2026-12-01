@@ -9,6 +9,7 @@
 import mongoose from "mongoose";
 import Match from "../models/Match.js";
 import Item from "../models/Item.js";
+import { createAndEmitNotification } from "../utils/notificationService.js";
 
 // ── GET /api/items/matches ─────────────────────────────────────────────────────
 export const getMatches = async (req, res, next) => {
@@ -38,11 +39,14 @@ const updateMatchStatus = async (req, res, next, nextStatus) => {
       return res.status(404).json({ success: false, message: "Match not found." });
     }
 
-    const match = await Match.findById(req.params.id).populate("lostItem");
+    const match = await Match.findById(req.params.id)
+      .populate("lostItem")
+      .populate("foundItem");
     if (!match) return res.status(404).json({ success: false, message: "Match not found." });
 
     // Only the owner of the lost item or an admin can accept or reject
     const lostItem = match.lostItem;
+    const foundItem = match.foundItem;
     const isOwner = lostItem && lostItem.reportedBy.toString() === req.user._id.toString();
     if (!isOwner && req.user.role !== "admin") {
       return res.status(403).json({
@@ -53,6 +57,42 @@ const updateMatchStatus = async (req, res, next, nextStatus) => {
 
     match.status = nextStatus;
     await match.save();
+
+    const isAccepted = nextStatus === "accepted";
+    const notifType = isAccepted ? "match_accepted" : "match_rejected";
+    const notifTitle = isAccepted ? "Match Accepted" : "Match Rejected";
+
+    const foundOwnerId = foundItem?.reportedBy?.toString();
+    if (foundOwnerId && foundOwnerId !== req.user._id.toString()) {
+      await createAndEmitNotification({
+        userId: foundOwnerId,
+        type: notifType,
+        title: notifTitle,
+        message: isAccepted
+          ? `The owner of "${lostItem?.title || "lost item"}" accepted your found item match ("${foundItem.title}").`
+          : `The owner of "${lostItem?.title || "lost item"}" rejected the match for "${foundItem.title}".`,
+        link: `/dashboard/items/${foundItem._id}`,
+        itemId: foundItem._id,
+        foundItemId: foundItem._id,
+        matchId: match._id,
+        dedupeKey: `match_status:${match._id}:${nextStatus}`,
+      });
+    }
+
+    const lostOwnerId = lostItem?.reportedBy?.toString();
+    if (lostOwnerId && lostOwnerId !== req.user._id.toString() && foundItem?._id) {
+      await createAndEmitNotification({
+        userId: lostOwnerId,
+        type: notifType,
+        title: notifTitle,
+        message: `An admin marked your match for "${lostItem.title}" as ${nextStatus}.`,
+        link: `/dashboard/items/${foundItem._id}`,
+        itemId: foundItem._id,
+        foundItemId: foundItem._id,
+        matchId: match._id,
+        dedupeKey: `match_status_admin:${match._id}:${nextStatus}`,
+      });
+    }
 
     res.status(200).json({
       success: true,

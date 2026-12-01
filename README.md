@@ -28,6 +28,7 @@ Students on campus lose belongings daily — laptops, ID cards, water bottles, k
 | Multi-view angle-invariant CLIP AI matching (`openai/clip-vit-base-patch32`, 8 views) | ✅ Implemented |
 | Bidirectional AI match scanning (`lost ↔ found`) + metadata fusion (category, brand, color, location) | ✅ Implemented |
 | Real-time Socket.IO match notifications (clickable toast → matched item detail page) | ✅ Implemented |
+| Persistent Notification Bell in navbar (unread badge, dropdown, mark read / read-all, MongoDB history) | ✅ Implemented |
 | Match review (`Accept` / `Reject`) & Recovery Verification (`Verify Item Recovered`) | ✅ Implemented |
 | Fake / Duplicate / Spam listing reporting & admin flag moderation | ✅ Implemented |
 | Admin Portal (`/dashboard/admin`) — Stats, Items, Flagged Reports, AI Matches, User Management (List, Search, Add, Update, Role Toggle, Delete) | ✅ Implemented |
@@ -112,12 +113,12 @@ visiontracker/
 ├── backend/
 │   ├── src/
 │   │   ├── config/          # db.js, redis.js, socket.js
-│   │   ├── controllers/     # authController.js, itemController.js, matchController.js, adminController.js
+│   │   ├── controllers/     # authController.js, itemController.js, matchController.js, adminController.js, notificationController.js
 │   │   ├── middleware/      # authMiddleware.js, errorMiddleware.js, rateLimitMiddleware.js, uploadMiddleware.js
-│   │   ├── models/          # User.js, Item.js, Match.js
-│   │   ├── routes/          # authRoutes.js, itemRoutes.js, adminRoutes.js
+│   │   ├── models/          # User.js, Item.js, Match.js, Notification.js
+│   │   ├── routes/          # authRoutes.js, itemRoutes.js, adminRoutes.js, notificationRoutes.js
 │   │   ├── services/        # aiService.js, matchService.js
-│   │   ├── utils/           # emailService.js, generateToken.js, logger.js, seedAdmin.js
+│   │   ├── utils/           # emailService.js, generateToken.js, logger.js, notificationService.js, seedAdmin.js
 │   │   ├── views/admin.ejs  # Legacy EJS diagnostics page (/admin)
 │   │   └── server.js
 │   ├── .env.example
@@ -132,11 +133,11 @@ visiontracker/
 │
 ├── frontend/
 │   ├── src/
-│   │   ├── components/      # AdminRoute, AnglePhotoPicker, ItemCard, OtpVerificationForm, ProtectedRoute, Spinner, Toast
+│   │   ├── components/      # AdminRoute, AnglePhotoPicker, ItemCard, NotificationBell, OtpVerificationForm, ProtectedRoute, Spinner, Toast
 │   │   ├── context/         # AuthContext.jsx, SocketContext.jsx
 │   │   ├── layouts/         # DashboardLayout.jsx
 │   │   ├── pages/           # Landing, Login, Register, Dashboard, ItemsList, ItemDetail, EditItem, ReportLost, ReportFound, Profile, AdminPortal, NotFound
-│   │   ├── services/        # api.js, authService.js, itemService.js, adminService.js
+│   │   ├── services/        # api.js, authService.js, itemService.js, adminService.js, notificationService.js
 │   │   ├── utils/           # itemValidation.js
 │   │   └── App.jsx
 │   ├── nginx.conf
@@ -197,6 +198,7 @@ See [`docs/API.md`](docs/API.md) for complete request/response schemas and [`doc
 - **Auth (`/api/auth`):** `POST /register`, `POST /verify-otp`, `POST /resend-otp`, `POST /login`, `GET /me`
 - **Items (`/api/items`):** `GET /` (with `type`, `category`, `status`, `location`, `startDate`, `endDate`, `search`, `sort`, `page`, `limit`), `GET /my`, `GET /:id`, `POST /lost`, `POST /found`, `PUT /:id`, `DELETE /:id`, `PATCH /:id/verify-recovery`, `POST /:id/flag`
 - **Matches (`/api/items/matches`):** `GET /`, `PATCH /:id/accept`, `PATCH /:id/reject`
+- **Notifications (`/api/notifications`):** `GET /`, `PATCH /:id/read`, `PATCH /read-all`
 - **Admin (`/api/admin`):** `GET /stats`, `GET /items`, `PATCH /items/:id/dismiss-flags`, `GET /users`, `POST /users`, `PUT /users/:id`, `PATCH /users/:id/role`, `DELETE /users/:id`, `GET /matches`
 - **AI Service (`:8000`):** `GET /health`, `POST /embed`, `POST /match`, `POST /match-batch`
 
@@ -208,6 +210,6 @@ See [`docs/API.md`](docs/API.md) for complete request/response schemas and [`doc
 |--------|-----------------------|
 | **Ishpreet Singh** | UI Foundation, Tailwind Design System, Landing/404 pages, `AnglePhotoPicker`, `DashboardLayout`, `AdminPortalPage` UI, Docker Compose & Deployment readiness |
 | **Himanshu Bansal** | Express REST API, MongoDB Schemas (`Item`, `User`, `Match`), `itemController`, `adminController` (User CRUD & Moderation), Redis Caching, Validation, Postman & API Docs, E2E Testing |
-| **Gurroop Singh** | Auth Context & `OtpVerificationForm`, Email OTP & Welcome Email Service (`emailService.js`), FastAPI Multi-View CLIP AI Service (`main.py`), Bidirectional & Metadata Match Service (`matchService.js`), Socket.IO Clickable Alerts, Kubernetes Manifests |
+| **Gurroop Singh** | Auth Context & `OtpVerificationForm`, Email OTP & Welcome Email Service (`emailService.js`), FastAPI Multi-View CLIP AI Service (`main.py`), Bidirectional & Metadata Match Service (`matchService.js`), Persistent Notification Bell & Real-Time Socket.IO Alerts (`Notification.js`, `notificationController.js`, `NotificationBell.jsx`), Kubernetes Manifests |
 
 > Full file-by-file module ownership across all phases is documented in [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).

@@ -3,7 +3,7 @@ import path from "path";
 import Item from "../models/Item.js";
 import Match from "../models/Match.js";
 import { compareImages, embedImage, compareViewEmbeddings } from "./aiService.js";
-import { emitToUser } from "../config/socket.js";
+import { createAndEmitNotification } from "../utils/notificationService.js";
 import logger from "../utils/logger.js";
 
 const AI_MATCH_THRESHOLD = parseFloat(process.env.AI_MATCH_THRESHOLD || "0.75");
@@ -273,18 +273,21 @@ export const runMatchSearch = async (sourceItem) => {
           wasNew: !match.notified,
         });
 
-        // Notify the owner of the lost item via Socket.IO
+        // Persist & push notification to the lost-item owner via Socket.IO
         const ownerId = lostItem.reportedBy?._id || lostItem.reportedBy;
         if (ownerId && match.status === "pending" && !match.notified) {
-          emitToUser(ownerId.toString(), "notification", {
+          await createAndEmitNotification({
+            userId: ownerId,
             type: "match",
+            title: "Potential AI Match Found",
             message: `🎉 A potential match was found for your lost item: "${lostItem.title}" (${Math.round(
               roundedScore * 100
             )}% confidence)`,
-            matchId: match._id,
+            link: `/dashboard/items/${foundItem._id}`,
+            itemId: foundItem._id,
             foundItemId: foundItem._id,
-            lostItemId: lostItem._id,
-            similarity: roundedScore,
+            matchId: match._id,
+            dedupeKey: `match:${match._id}`,
           });
 
           await Match.findByIdAndUpdate(match._id, { notified: true });

@@ -77,6 +77,9 @@ VisionTracker is a full-stack campus Lost & Found platform for Chitkara Universi
 3. **`Match` (`backend/src/models/Match.js`):**
    - `lostItem` ref, `foundItem` ref (unique compound index preventing duplicates), `similarityScore`, `modelVersion`, `status` (`"pending"` | `"accepted"` | `"rejected"`), `notified`.
 
+4. **`Notification` (`backend/src/models/Notification.js`):**
+   - `user` ref, `type` (`"match"` | `"match_accepted"` | `"match_rejected"` | `"recovery_verified"` | `"item_flagged"` | `"info"`), `title`, `message`, `link`, `itemId`, `foundItemId`, `matchId`, `dedupeKey` (partial unique index per user), `read`, `readAt`.
+
 ---
 
 ## Multi-Angle AI & Metadata Matching Pipeline

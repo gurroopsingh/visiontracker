@@ -61,7 +61,7 @@ This document maps Course Learning Outcome (CLO) topics to the exact files and i
 
 - **AI Microservice (`ai-service/main.py`):** FastAPI + `openai/clip-vit-base-patch32` with EXIF normalization, 8-view batched embeddings, `/embed`, `/match`, `/match-batch`
 - **Asynchronous Matching (`backend/src/services/matchService.js`):** Non-blocking `setImmediate` bidirectional scan (`lost ↔ found`) combining multi-angle visual similarity with `category`, `brand`, `color`, and `location` metadata
-- **Real-Time Notifications (`backend/src/config/socket.js`):** User-mapped Socket.IO events (`"notification"`) linked to direct UI navigation (`/dashboard/items/:id`)
+- **Real-Time & Persistent Notifications (`backend/src/config/socket.js`, `Notification.js`, `notificationController.js`, `NotificationBell.jsx`):** User-mapped Socket.IO events (`"notification"`) backed by MongoDB persistence, unread badge, mark-read/read-all APIs, and direct navigation (`/dashboard/items/:id`)
 - **Caching (`backend/src/config/redis.js`):** Role/user-scoped Redis keys (`items:user:<id>:*`, `items:admin:*`) with pattern invalidation and graceful DB-only fallback
 - **Logging (`backend/src/utils/logger.js`):** Structured Winston logging
 - **Containerization (`docker-compose.yml`, `*/Dockerfile`, `frontend/nginx.conf`, `k8s/*.yaml`):** Multi-service container definitions and Nginx reverse proxy for API, `/uploads`, and WebSocket `/socket.io/`

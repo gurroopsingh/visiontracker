@@ -1,9 +1,11 @@
 import mongoose from "mongoose";
 import Item from "../models/Item.js";
 import Match from "../models/Match.js";
+import User from "../models/User.js";
 import logger from "../utils/logger.js";
 import { getCache, setCache, invalidateCache } from "../config/redis.js";
 import { runMatchSearch } from "../services/matchService.js";
+import { createAndEmitNotification } from "../utils/notificationService.js";
 
 // Allowed sort fields — whitelist prevents arbitrary field injection
 const ALLOWED_SORT_FIELDS = new Set([
@@ -618,6 +620,44 @@ const verifyItemRecovery = async (req, res, next) => {
       verifiedBy: req.user._id,
     });
 
+    const itemOwnerId = item.reportedBy?._id?.toString() || item.reportedBy?.toString();
+    if (itemOwnerId && itemOwnerId !== req.user._id.toString()) {
+      await createAndEmitNotification({
+        userId: itemOwnerId,
+        type: "recovery_verified",
+        title: "Recovery Verified",
+        message: `"${item.title}" has been verified as recovered.`,
+        link: `/dashboard/items/${item._id}`,
+        itemId: item._id,
+        foundItemId: item.type === "found" ? item._id : null,
+        dedupeKey: `recovery:${item._id}`,
+      });
+    }
+
+    if (item.type === "found") {
+      const relatedMatches = await Match.find({
+        foundItem: item._id,
+        status: { $ne: "rejected" },
+      }).populate("lostItem", "reportedBy title");
+
+      for (const m of relatedMatches) {
+        const lostOwnerId = m.lostItem?.reportedBy?.toString();
+        if (lostOwnerId && lostOwnerId !== req.user._id.toString() && lostOwnerId !== itemOwnerId) {
+          await createAndEmitNotification({
+            userId: lostOwnerId,
+            type: "recovery_verified",
+            title: "Recovery Verified",
+            message: `Matched item "${item.title}" has been verified as recovered.`,
+            link: `/dashboard/items/${item._id}`,
+            itemId: item._id,
+            foundItemId: item._id,
+            matchId: m._id,
+            dedupeKey: `recovery:${item._id}`,
+          });
+        }
+      }
+    }
+
     res.status(200).json({
       success: true,
       message: "Item marked as recovered and verified.",
@@ -697,6 +737,21 @@ const flagItemListing = async (req, res, next) => {
       reportedBy: req.user._id,
       reason,
     });
+
+    const admins = await User.find({ role: "admin" }).select("_id").lean();
+    for (const admin of admins) {
+      if (admin._id.toString() !== req.user._id.toString()) {
+        await createAndEmitNotification({
+          userId: admin._id,
+          type: "item_flagged",
+          title: "Listing Flagged for Review",
+          message: `"${item.title}" was flagged as ${reason}.`,
+          link: `/dashboard/items/${item._id}`,
+          itemId: item._id,
+          dedupeKey: `flag:${item._id}:${req.user._id}`,
+        });
+      }
+    }
 
     res.status(201).json({
       success: true,

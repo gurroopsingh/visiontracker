@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import User from "../models/User.js";
 import Item from "../models/Item.js";
 import Match from "../models/Match.js";
+import Notification from "../models/Notification.js";
 import logger from "../utils/logger.js";
 import { invalidateCache } from "../config/redis.js";
 
@@ -472,6 +473,7 @@ export const deleteUserAdmin = async (req, res, next) => {
       await Item.deleteMany({ _id: { $in: itemIds } });
     }
 
+    await Notification.deleteMany({ user: targetUser._id });
     await targetUser.deleteOne();
     await invalidateCache(`items:user:${req.params.id}:*`);
 

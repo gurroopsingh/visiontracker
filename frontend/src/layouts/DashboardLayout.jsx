@@ -2,6 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { NavLink, Link, useNavigate, Outlet } from "react-router-dom";
 import { useAuth } from "../context/AuthContext.jsx";
 import { useSocket } from "../context/SocketContext.jsx";
+import { markNotificationAsRead } from "../services/notificationService.js";
+import NotificationBell from "../components/NotificationBell.jsx";
 import Toast from "../components/Toast.jsx";
 
 const navItems = [
@@ -82,18 +84,20 @@ const DashboardLayout = () => {
     if (!socket) return;
 
     const handleNotification = (data) => {
-      const foundItemId = data?.foundItemId ? String(data.foundItemId) : null;
+      const targetLink =
+        data?.link || (data?.foundItemId ? `/dashboard/items/${data.foundItemId}` : null);
       setNotification({
+        id: data?._id || null,
         message: data.message || "New notification",
         type: "success",
-        foundItemId,
+        targetLink,
       });
 
       if (notificationTimerRef.current) {
         clearTimeout(notificationTimerRef.current);
       }
-      // Give users more time to click match alerts that link to a found item
-      const durationMs = foundItemId ? 10000 : 5000;
+      // Give users more time to click alerts that link to an item
+      const durationMs = targetLink ? 10000 : 5000;
       notificationTimerRef.current = setTimeout(() => {
         setNotification(null);
         notificationTimerRef.current = null;
@@ -112,10 +116,16 @@ const DashboardLayout = () => {
   }, [socket]);
 
   const handleNotificationClick = () => {
-    if (!notification?.foundItemId) return;
-    const targetId = notification.foundItemId;
+    if (!notification?.targetLink) return;
+    const targetLink = notification.targetLink;
+    const notifId = notification.id;
     clearNotification();
-    navigate(`/dashboard/items/${targetId}`);
+    if (notifId) {
+      markNotificationAsRead(notifId)
+        .then(() => window.dispatchEvent(new CustomEvent("vt:notification-read", { detail: notifId })))
+        .catch(() => {});
+    }
+    navigate(targetLink);
   };
 
   const handleLogout = () => {
@@ -248,9 +258,15 @@ const DashboardLayout = () => {
             Report Found
           </Link>
 
-          <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-semibold text-sm">
+          <NotificationBell />
+
+          <Link
+            to="/dashboard/profile"
+            aria-label="User profile"
+            className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-semibold text-sm hover:bg-indigo-200 transition-colors"
+          >
             {user?.name?.[0]?.toUpperCase() || "U"}
-          </div>
+          </Link>
         </header>
 
         {/* Page */}
@@ -261,8 +277,8 @@ const DashboardLayout = () => {
                 message={notification.message}
                 type={notification.type}
                 onClose={clearNotification}
-                onClick={notification.foundItemId ? handleNotificationClick : undefined}
-                actionLabel={notification.foundItemId ? "Click to view found item →" : undefined}
+                onClick={notification.targetLink ? handleNotificationClick : undefined}
+                actionLabel={notification.targetLink ? "Click to view details →" : undefined}
               />
             </div>
           )}
