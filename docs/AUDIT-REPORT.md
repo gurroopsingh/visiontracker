@@ -3,91 +3,74 @@
 **University:** Chitkara University  
 **Project:** VisionTracker (AI-Powered Campus Lost & Found System)
 
-This audit report maps every page, component, route, controller, middleware, and service across Phase 1, Phase 2, and Final Enhancements to the three team members (**Ishpreet Singh**, **Gurroop Singh**, and **Himanshu Bansal**) so that every module in the live system has clear ownership and complete team understanding.
+This audit report documents the consolidated, full-project contributions of each team member verified directly against the Git commit history (`30a4bd8` through `4252adb`). Where multiple members contributed to the same module or file, their respective implementations and enhancements are explicitly acknowledged.
 
 ---
 
-## 1. Ishpreet Singh (`@ishpreet7226`)
+## 1. Gurroop Singh (`@gurroopsingh`)
 
-**Role Focus:** UI Foundation, Layout & Navigation, Multi-Angle Upload UI, Admin Portal UI, Logging/Rate Limiting & Container Deployment
+**Role Focus:** Authentication Frontend, Protected Routing, Initial AI Matching Integration & Fixes, Socket.IO Real-Time System, MongoDB Fallback, Admin Portal & User Management, Persistent Notification Bell & Documentation
 
-### Modules & Pages Owned
-- **Project Setup & Documentation:**
-  - `README.md`, `documentation/README.md`, `docs/ARCHITECTURE.md`, `docs/PHASE-1.md`, `.gitignore`
-  - `backend/package.json`, `backend/.env.example`, `backend/.gitignore`
-- **Frontend Foundation & Pages:**
-  - `frontend/package.json`, `frontend/vite.config.js`, `frontend/index.html`, `frontend/src/main.jsx`, `frontend/src/index.css`
-  - `frontend/src/pages/LandingPage.jsx` — Public hero, workflow steps, features, CTA
-  - `frontend/src/pages/NotFoundPage.jsx` — 404 fallback page
-  - `frontend/src/pages/EditItemPage.jsx` — Edit report page (`existingImageUrls` keep/remove + new angle uploads + `mobileNo`)
-  - `frontend/src/pages/AdminPortalPage.jsx` — Admin Portal UI (Stats overview, All/Lost/Found/Flagged moderation tabs, Users CRUD list/add/edit/role/delete, AI Matches review)
-- **Frontend Components:**
-  - `frontend/src/components/AnglePhotoPicker.jsx` — Reusable up-to-4-angle photo picker with live previews and duplicate/limit guards
-  - `frontend/src/components/AdminRoute.jsx` — Role-based route guard (`role === "admin"`)
-  - `frontend/src/components/Spinner.jsx`, `frontend/src/components/Toast.jsx` (including clickable notification actions)
-- **Backend Operations & Deployment:**
-  - `backend/src/middleware/uploadMiddleware.js` — Multer storage, MIME filtering, up to 4 angle images (`uploadItemImages`, `handleUploadError`)
-  - `backend/src/middleware/rateLimitMiddleware.js` — `apiLimiter` and `authLimiter`
-  - `backend/src/utils/logger.js` — Winston structured logger
-  - `docker-compose.yml`, `backend/Dockerfile`, `frontend/Dockerfile`, `frontend/nginx.conf`, `ai-service/Dockerfile`
+### Core Contributions & Commit Evidence
+- **Authentication Frontend, Context & Protected Routing:**
+  - Built `LoginPage.jsx`, `RegisterPage.jsx`, `Spinner.jsx`, `Toast.jsx` (`5c2129d`).
+  - Implemented global `AuthContext.jsx`, Axios client `api.js` (JWT request interceptor & error normalization), and `authService.js` (`3ae5e24`).
+  - Configured `App.jsx` nested routing, `ProtectedRoute.jsx`, and `DashboardLayout.jsx` (`46c4e39`).
+- **MongoDB In-Memory Fallback & UI Refinement:**
+  - Added automatic `MongoMemoryServer` fallback in `backend/src/config/db.js` and refined the delete modal in `ItemDetailPage.jsx` (`5cb50bc`).
+  - Added lockfiles, frontend assets (`fe43f09`), and documentation/screenshots (`c5ffc6d`, `775aa8f`).
+- **AI Matching Integration & Socket.IO Real-Time Delivery:**
+  - Fixed cross-user matching, deduplicated match upsert, and CLIP inference pipeline in `aiService.js` and `matchService.js` (`6e6d05e`).
+  - Implemented end-to-end Socket.IO real-time notification delivery in `backend/src/config/socket.js`, `SocketContext.jsx`, `nginx.conf`, and `vite.config.js` (`df1fbb0`).
+  - Updated dependencies/gitignore (`7a1579c`) and performed README/frontend accuracy polish (`a78108b`).
+- **Admin Portal & Complete User Management:**
+  - Built `adminController.js`, `adminRoutes.js`, `seedAdmin.js`, `AdminRoute.jsx`, `adminService.js`, and `AdminPortalPage.jsx` with user list, search, Add/Edit/Delete user, role toggling, flagged-item moderation, and `adminOnly` middleware (`0a39e78`).
+- **Persistent Notification Bell & Documentation Alignment:**
+  - Built `Notification.js`, `notificationService.js` (backend & frontend), `notificationController.js`, `notificationRoutes.js`, and `NotificationBell.jsx`, and wired persistent real-time notifications across `DashboardLayout.jsx`, `matchService.js`, `matchController.js`, `itemController.js`, and `adminController.js` (`4252adb`).
 
 ---
 
 ## 2. Himanshu Bansal (`@Himanshu-bansal07`)
 
-**Role Focus:** Backend REST API, Database Schemas, Admin & Moderation APIs, Advanced Search, Verification/Flagging, Redis Caching & API Testing
+**Role Focus:** Core Express Backend, MongoDB Schemas, Item APIs & Forms, Match Accept/Reject APIs, Redis Caching, Postman & E2E Testing, Email OTP Authentication & Welcome Emails
 
-### Modules & Pages Owned
-- **Backend Models & Core Server:**
-  - `backend/src/server.js` — Express + HTTP server bootstrap, CORS, EJS `/admin` diagnostics, static `/uploads`, route mounting
-  - `backend/src/models/User.js` — User schema, `bcryptjs` pre-save hook, `comparePassword`, OTP fields
-  - `backend/src/models/Item.js` — Item schema, `imageUrls[]`, validated `mobileNo`, `verifiedRecovered`, `flags[]`, indexes
-  - `backend/src/models/Match.js` — Match schema, unique compound `(lostItem, foundItem)` index
-- **Controllers, Routes & Middleware:**
-  - `backend/src/controllers/itemController.js` — `getItems` (user/admin scoped + keywords/category/location/status/date-range filters + Redis caching), `getMyItems`, `getItemById` (privacy guard), `reportLostItem`, `reportFoundItem`, `updateItem`, `deleteItem`, `verifyItemRecovery`, `flagItemListing`
-  - `backend/src/controllers/matchController.js` — `getMatches`, `acceptMatch`, `rejectMatch`
-  - `backend/src/controllers/adminController.js` — `getAdminStats`, `getAllItemsAdmin`, `dismissItemFlagsAdmin`, `getAllUsersAdmin`, `createUserAdmin`, `updateUserAdmin`, `updateUserRoleAdmin`, `deleteUserAdmin`, `getAllMatchesAdmin`
-  - `backend/src/routes/itemRoutes.js`, `backend/src/routes/adminRoutes.js`
-  - `backend/src/middleware/errorMiddleware.js`, `backend/src/config/redis.js`, `backend/src/utils/seedAdmin.js`
-- **Frontend Item Pages & Services:**
-  - `frontend/src/pages/DashboardPage.jsx` — User stats, recent reports, live AI Matches panel (`Accept`/`Reject`)
-  - `frontend/src/pages/ItemsListPage.jsx` — Lost & Found feeds with Advanced Search & Filters (keywords, location, category, status, date range, sort)
-  - `frontend/src/pages/ItemDetailPage.jsx` — Full details, multi-angle gallery, `tel:` contact link, `Verify Item Recovered`, `Report Fake / Duplicate`, Edit/Delete actions
-  - `frontend/src/pages/ReportLostPage.jsx`, `frontend/src/pages/ReportFoundPage.jsx`, `frontend/src/pages/ProfilePage.jsx`
-  - `frontend/src/components/ItemCard.jsx`, `frontend/src/utils/itemValidation.js`
-  - `frontend/src/services/itemService.js`, `frontend/src/services/adminService.js`
-- **Testing & API Docs:**
-  - `docs/API.md`, `docs/VisionTracker.postman_collection.json`, `TESTING.md`, `backend/e2e_test.mjs`
+### Core Contributions & Commit Evidence
+- **Core Express Backend & Mongoose Schemas:**
+  - Initialized Express REST API, `db.js`, `authMiddleware.js` (`protect`), `errorMiddleware.js`, and `generateToken.js` (`669a905`).
+  - Designed `User.js` (`bcryptjs` password hashing) and `Item.js` schemas (`e6342df`).
+  - Connected `authController.js`, `itemController.js`, `authRoutes.js`, and `itemRoutes.js` (`32ed040`).
+- **Lost & Found Item Interfaces & Forms:**
+  - Built `ItemCard.jsx`, `DashboardPage.jsx`, `ItemDetailPage.jsx`, `ItemsListPage.jsx`, `ProfilePage.jsx`, and `itemService.js` (`23ff079`).
+  - Built controlled `ReportLostPage.jsx` and `ReportFoundPage.jsx` forms (`975239c`).
+- **Match Accept/Reject APIs, Redis & E2E Testing:**
+  - Implemented `matchController.js` (`GET /matches`, `PATCH /accept`, `PATCH /reject`) and `Match.js` with unique `(lostItem, foundItem)` index (`1577688`).
+  - Built the Docker & local end-to-end test suites (`e2e_test_docker.mjs`, `e2e_test.mjs`), `download_test_images.py`, and CLIP test fixtures (`5fac547`).
+- **Email OTP Authentication & Welcome Emails:**
+  - Implemented `emailService.js` (Nodemailer SMTP, cryptographic 6-digit OTP, SHA-256 `timingSafeEqual`, Welcome Email), `User.js` OTP fields, `authController.js` (`register`, `verifyOtp`, `resendOtp`, `login`), `authRoutes.js`, `isVerified` gate in `authMiddleware.js`, `OtpVerificationForm.jsx`, and OTP integration in `LoginPage.jsx` and `RegisterPage.jsx` (`3cbc2ed`).
 
 ---
 
-## 3. Gurroop Singh (`@gurroopsingh`)
+## 3. Ishpreet Singh (`@ishpreet7226`)
 
-**Role Focus:** Authentication + Email OTP Flow, AI Visual Matching Microservice, Metadata Fusion, Real-Time Socket.IO Notifications & Routing
+**Role Focus:** React/Vite Foundation, UI Design, Multer Uploads, Logging, Rate Limiting, Pagination, Docker, Kubernetes, Advanced CLIP Matching, Filters, Recovery Verification & Item Reporting
 
-### Modules & Pages Owned
-- **Authentication & Email Verification:**
-  - `backend/src/controllers/authController.js` — `register`, `verifyOtp`, `resendOtp`, `login`, `getMe`
-  - `backend/src/routes/authRoutes.js`, `backend/src/middleware/authMiddleware.js` (`protect`, `adminOnly`), `backend/src/utils/generateToken.js`
-  - `backend/src/utils/emailService.js` — Nodemailer SMTP transport, cryptographic 6-digit `generateOtp`, SHA-256 `hashOtp` / `timingSafeEqual`, `sendOtpEmail` (`signup`/`login`), `sendWelcomeEmail`
-  - `frontend/src/pages/LoginPage.jsx`, `frontend/src/pages/RegisterPage.jsx`, `frontend/src/components/OtpVerificationForm.jsx`
-  - `frontend/src/context/AuthContext.jsx`, `frontend/src/services/api.js`, `frontend/src/services/authService.js`
-- **Routing & Dashboard Shell:**
-  - `frontend/src/App.jsx` — Route tree (public, `ProtectedRoute`, `AdminRoute`, nested `DashboardLayout`)
-  - `frontend/src/components/ProtectedRoute.jsx`, `frontend/src/layouts/DashboardLayout.jsx` (sidebar navigation, live Socket.IO toast listener → click-to-navigate to matched item)
-- **AI Microservice & Matching Engine:**
-  - `ai-service/main.py`, `ai-service/run.py`, `ai-service/requirements.txt` — FastAPI service loading `openai/clip-vit-base-patch32`, EXIF orientation normalization, 8-view batched CLIP embeddings (`/embed`, `/match`, `/match-batch`), `compare_view_embeddings`
-  - `backend/src/services/aiService.js` — Node client for `/embed` & `/match` + JS `compareViewEmbeddings`
-  - `backend/src/services/matchService.js` — Bidirectional (`lost ↔ found`) all-pairs multi-angle visual scan + metadata score fusion (`category`, `brand`, `color`, `location`)
-- **Real-Time Events, Persistent Notifications, DB Fallback & Orchestration:**
-  - `backend/src/models/Notification.js`, `backend/src/utils/notificationService.js`, `backend/src/controllers/notificationController.js`, `backend/src/routes/notificationRoutes.js` — Persistent MongoDB notification history with partial-unique `dedupeKey` and user-scoped read/read-all APIs
-  - `frontend/src/components/NotificationBell.jsx`, `frontend/src/services/notificationService.js` — Navbar notification bell with unread badge, responsive dropdown, mark read / read-all, and click-to-navigate
-  - `backend/src/config/socket.js`, `frontend/src/context/SocketContext.jsx`
-  - `backend/src/config/db.js` — MongoDB connection + automatic `MongoMemoryServer` fallback + `seedAdmin()`
-  - `k8s/*.yaml`, `docs/CLO-MAPPING.md`, `docs/VIVA-GUIDE*.md`
+### Core Contributions & Commit Evidence
+- **Project Initialization, React/Vite Foundation & UI Design:**
+  - Initialized repository structure, `.gitignore`, `backend/package.json`, `.env.example`, and initial `docs/` (`30a4bd8`).
+  - Set up React 19 + Vite (`9b49f9b`), Tailwind CSS design system (`31093bb`), and `LandingPage.jsx` + `NotFoundPage.jsx` (`adb9224`).
+- **Backend Operations, Multer Uploads, Docker & Kubernetes:**
+  - Implemented Winston `logger.js`, `rateLimitMiddleware.js`, pagination, `/api/items/my`, and EJS `/admin` diagnostics (`a3d8394`).
+  - Configured Multer `uploadMiddleware.js` for image uploads, plus `docker-compose.yml`, Dockerfiles, Nginx, and Kubernetes manifests (`f48397e`, `b25900c`, `02d74b4`).
+- **Advanced Multi-Angle CLIP Matching, Filters, Verification & Reporting:**
+  - Upgraded `ai-service/main.py` (EXIF orientation, 8-view CLIP embeddings, `compare_view_embeddings`), `aiService.js`, and `matchService.js` (bidirectional `lost ↔ found` + category/brand/color/location metadata fusion) (`e582cb1`).
+  - Added multi-angle `AnglePhotoPicker.jsx`, `itemValidation.js` (`mobileNo`), `EditItemPage.jsx`, advanced search/filters (`location`, `startDate`, `endDate`, `status`, `sort`) in `ItemsListPage.jsx` & `itemController.js`, recovery verification (`PATCH /verify-recovery`), fake/duplicate flagging (`POST /flag`), clickable `Toast.jsx` navigation, and documentation updates (`e582cb1`).
 
 ---
 
-## Coverage Verification
+## Shared Module Collaboration
 
-Every page in `frontend/src/pages/`, every reusable component in `frontend/src/components/`, every controller/route/service/middleware in `backend/src/`, and all files in `ai-service/` are explicitly assigned above with zero unattended features.
+Several core files were built and enhanced collaboratively across multiple commits:
+- **`backend/src/controllers/itemController.js` & `itemRoutes.js`:** Initial CRUD by Himanshu Bansal (`32ed040`), pagination & `/my` by Ishpreet Singh (`a3d8394`), advanced filters, recovery verification & flagging by Ishpreet Singh (`e582cb1`), and notification triggers by Gurroop Singh (`4252adb`).
+- **`backend/src/services/matchService.js`:** Cross-user matching & dedup fixes by Gurroop Singh (`6e6d05e`), bidirectional multi-angle & metadata fusion by Ishpreet Singh (`e582cb1`), and persistent notification integration by Gurroop Singh (`4252adb`).
+- **`backend/src/middleware/authMiddleware.js`:** Initial JWT `protect` by Himanshu Bansal (`669a905`), `isVerified` OTP gate by Himanshu Bansal (`3cbc2ed`), and `adminOnly` by Gurroop Singh (`0a39e78`).
+- **`frontend/src/layouts/DashboardLayout.jsx`:** Initial layout & routing by Gurroop Singh (`46c4e39`), Admin Portal nav & badge (`0a39e78`), clickable toast navigation by Ishpreet Singh (`e582cb1`), and `NotificationBell` integration by Gurroop Singh (`4252adb`).

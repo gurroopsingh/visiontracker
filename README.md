@@ -206,10 +206,10 @@ See [`docs/API.md`](docs/API.md) for complete request/response schemas and [`doc
 
 ## Team Contributions
 
-| Member | Primary Modules Owned |
-|--------|-----------------------|
-| **Ishpreet Singh** | UI Foundation, Tailwind Design System, Landing/404 pages, `AnglePhotoPicker`, `DashboardLayout`, `AdminPortalPage` UI, Docker Compose & Deployment readiness |
-| **Himanshu Bansal** | Express REST API, MongoDB Schemas (`Item`, `User`, `Match`), `itemController`, `adminController` (User CRUD & Moderation), Redis Caching, Validation, Postman & API Docs, E2E Testing |
-| **Gurroop Singh** | Auth Context & `OtpVerificationForm`, Email OTP & Welcome Email Service (`emailService.js`), FastAPI Multi-View CLIP AI Service (`main.py`), Bidirectional & Metadata Match Service (`matchService.js`), Persistent Notification Bell & Real-Time Socket.IO Alerts (`Notification.js`, `notificationController.js`, `NotificationBell.jsx`), Kubernetes Manifests |
+| Member | Consolidated Full-Project Contributions |
+|--------|----------------------------------------|
+| **Gurroop Singh** (`@gurroopsingh`) | Authentication frontend (`LoginPage`, `RegisterPage`, `AuthContext`, `api.js`), protected routing (`App.jsx`, `ProtectedRoute`, `DashboardLayout`), MongoDB in-memory fallback (`db.js`), initial AI matching integration & fixes (`aiService.js`, `matchService.js`), Socket.IO real-time delivery (`socket.js`, `SocketContext`), Admin Portal & user management (`adminController.js`, `AdminPortalPage.jsx`, `seedAdmin.js`), persistent Notification Bell (`Notification.js`, `notificationController.js`, `NotificationBell.jsx`), and documentation alignment |
+| **Himanshu Bansal** (`@Himanshu-bansal07`) | Core Express backend (`server.js`, `errorMiddleware.js`, `authMiddleware.js`, `generateToken.js`), MongoDB schemas (`User.js`, `Item.js`, `Match.js`), item APIs & forms (`itemController.js`, `ReportLostPage`, `ReportFoundPage`, `ItemsListPage`, `DashboardPage`, `ProfilePage`), match accept/reject APIs (`matchController.js`), Redis caching, Postman collection, E2E test suites (`e2e_test.mjs`, `e2e_test_docker.mjs`), email OTP authentication & welcome emails (`emailService.js`, `OtpVerificationForm.jsx`) |
+| **Ishpreet Singh** (`@ishpreet7226`) | Project initialization, React/Vite & Tailwind UI foundation (`LandingPage`, `NotFoundPage`), Multer multi-angle uploads (`uploadMiddleware.js`, `AnglePhotoPicker.jsx`), Winston logging (`logger.js`), rate limiting (`rateLimitMiddleware.js`), pagination, Docker Compose & Kubernetes manifests (`k8s/*.yaml`), advanced 8-view CLIP matching & metadata fusion (`ai-service/main.py`, `matchService.js`), advanced search filters, recovery verification & fake/duplicate item reporting (`ItemDetailPage`, `EditItemPage`, `itemValidation.js`) |
 
-> Full file-by-file module ownership across all phases is documented in [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).
+> Full commit-by-commit evidence and shared-module acknowledgements are documented in [`docs/AUDIT-REPORT.md`](docs/AUDIT-REPORT.md).
